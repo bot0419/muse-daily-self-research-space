@@ -84,6 +84,28 @@ test("a removed file shows a download error without closing the note", async () 
   expect(host.querySelector("article")?.textContent).toContain("內文");
 });
 
+test("denied clipboard access selects the complete raw Markdown for manual copying", async () => {
+  const raw = "---\ntags: [書]\n---\n\n# 筆記一\n\n## 一句話\n\n摘要\n\n正文\n";
+  const host = await renderApp(INDEXED, { downloadNote: async () => ({ base64: Buffer.from(raw).toString("base64") }) });
+  await click(host, "甲類");
+  await click(host, "筆記一");
+  const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="更多 Markdown 操作"]')!;
+  await act(async () => toggle.click());
+  await settle(10);
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  try {
+    await click(host, "複製原文");
+    const field = host.querySelector<HTMLTextAreaElement>("dialog[open] textarea")!;
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(raw);
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="關閉原文"]')!.click());
+    expect(host.querySelector("dialog[open]")).toBeNull();
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
 test("the featured section and article have independent targets for duplicate headings", async () => {
   const host = await renderApp({
     ...INDEXED,
