@@ -136,6 +136,81 @@ const INDEX_FILE = "_index.md";
 // research notes, and never take part in note cross-reference relations.
 const DOC_FILES = ["topic-map.md", "covered-topics.md", "open-questions.md", "README.md"];
 
+// Must mirror the response contract above, which cannot reference constants.
+// One oversized value would otherwise fail the whole response.
+const LIMITS = {
+  title: 1000,
+  indexLine: 4000,
+  category: 200,
+  tags: 50,
+  tag: 200,
+  excerpt: 1000,
+  featured: 30000,
+  featuredHeading: 300,
+  provenance: 2000,
+  toc: 300,
+  tocText: 300,
+  sources: 200,
+  sourceLabel: 1000,
+  sourceUrl: 2000,
+  openQuestions: 100,
+  openQuestion: 4000,
+  refs: 500,
+  ref: 300,
+  body: 100000,
+  slug: 280, // leaves room for the duplicate suffix within the anchor limit
+} as const;
+
+const TRUNCATION_NOTICE =
+  "（這份內容超過閱讀器的長度上限，後面的部分沒有顯示，全文請看原始檔案。）";
+
+// Cut over-long Markdown at a line boundary, close a fence the cut left open,
+// and say so in a paragraph of its own. The result fits within `limit`.
+function clampMarkdown(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const room = limit - TRUNCATION_NOTICE.length - 2 - 4; // "\n\n" and "\n```"
+  const newline = text.lastIndexOf("\n", room);
+  const cut = text.slice(0, newline > 0 ? newline : room);
+  let openFence = "";
+  for (const line of cut.split("\n")) {
+    const marker = line.match(/^\s*(```|~~~)/)?.[1];
+    if (marker) openFence = openFence ? "" : marker;
+  }
+  return `${cut}${openFence ? `\n${openFence}` : ""}\n\n${TRUNCATION_NOTICE}`;
+}
+
+// charCount and readingMinutes are computed by the caller from the full body.
+function clampNote(note: LibraryResult["notes"][number]): LibraryResult["notes"][number] {
+  const refs = (list: string[]) => list.slice(0, LIMITS.refs).map((r) => r.slice(0, LIMITS.ref));
+  return {
+    ...note,
+    title: note.title.slice(0, LIMITS.title),
+    category: note.category?.slice(0, LIMITS.category) ?? null,
+    indexLine: note.indexLine?.slice(0, LIMITS.indexLine) ?? null,
+    tags: note.tags.slice(0, LIMITS.tags).map((t) => t.slice(0, LIMITS.tag)),
+    excerpt: note.excerpt.slice(0, LIMITS.excerpt),
+    featured: note.featured === null ? null : clampMarkdown(note.featured, LIMITS.featured),
+    featuredHeading: note.featuredHeading?.slice(0, LIMITS.featuredHeading) ?? null,
+    provenance: note.provenance?.slice(0, LIMITS.provenance) ?? null,
+    toc: note.toc.slice(0, LIMITS.toc).map((item) => ({
+      level: item.level,
+      text: item.text.slice(0, LIMITS.tocText),
+      anchor: item.anchor,
+    })),
+    sources: note.sources
+      // A cut URL points somewhere else, so an over-long one is dropped.
+      .filter((s) => s.url.length <= LIMITS.sourceUrl)
+      .slice(0, LIMITS.sources)
+      .map((s) => ({ label: s.label.slice(0, LIMITS.sourceLabel), url: s.url })),
+    openQuestions: note.openQuestions
+      .slice(0, LIMITS.openQuestions)
+      .map((q) => q.slice(0, LIMITS.openQuestion)),
+    outgoing: refs(note.outgoing),
+    incoming: refs(note.incoming),
+    body: clampMarkdown(note.body, LIMITS.body),
+  };
+}
+
 const REF_HEADING = /^(參考資料|參考來源|參考文獻|參考|來源|引用來源)$/;
 const QUESTION_HEADING = /待追|開放問題|未解|未解決|未完成的問題/;
 
@@ -147,6 +222,7 @@ function slugify(text: string, seen: Map<string, number>): string {
     .toLowerCase();
   let base = plain.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
   if (!base) base = "section";
+  base = base.slice(0, LIMITS.slug);
   const n = seen.get(base) ?? 0;
   seen.set(base, n + 1);
   return n === 0 ? base : `${base}-${n + 1}`;
@@ -309,8 +385,10 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
       if (!line.startsWith(">")) dropFromBody.add(idx);
       return;
     }
+    // After the first "##" a "Tags:" line is only a header for a legacy note
+    // without frontmatter tags; otherwise it is body text and stays.
     const tg = line.match(/^Tags:\s*(.+)$/);
-    if (tg) {
+    if (tg && (!seenH2 || fmTags.length === 0)) {
       if (tags.length === 0) {
         for (const part of (tg[1] ?? "").split(/[,、]/)) {
           const value = part.trim();
@@ -355,7 +433,8 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
     const text = refSection.lines.join("\n");
     const seenUrls = new Set<string>();
     const linkedUrls = new Set<string>();
-    const linkRe = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+    // One level of brackets in the label and of parentheses in the URL.
+    const linkRe = /\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g;
     let m: RegExpExecArray | null;
     while ((m = linkRe.exec(text)) !== null) {
       const url = m[2] ?? "";
@@ -365,7 +444,7 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
         sources.push({ label: (m[1] ?? "").trim(), url });
       }
     }
-    const bareRe = /https?:\/\/[^\s)）\]」』]+/g;
+    const bareRe = /https?:\/\/(?:\([^\s()]*\)|[^\s()）\]」』>，。、；：])+/g;
     while ((m = bareRe.exec(text)) !== null) {
       const url = m[0].replace(/[.,;:]$/, "");
       if (!linkedUrls.has(url) && !seenUrls.has(url)) {
@@ -498,7 +577,7 @@ function parseIndex(text: string): { name: string; entries: { fileName: string; 
   for (const rawLine of text.split("\n")) {
     const h = rawLine.match(/^##\s+(.+?)\s*$/);
     if (h) {
-      current = { name: h[1] ?? "", entries: [] };
+      current = { name: (h[1] ?? "").slice(0, LIMITS.category), entries: [] };
       categories.push(current);
       continue;
     }
@@ -546,7 +625,7 @@ async function parseLibrary(): Promise<LibraryResult> {
     const note = parsed.get(fileName);
     if (!note) continue;
     const idx = indexMap.get(fileName);
-    notes.push({
+    notes.push(clampNote({
       fileName,
       kind: "note",
       title: note.title,
@@ -567,7 +646,7 @@ async function parseLibrary(): Promise<LibraryResult> {
       outgoing: note.outgoing,
       incoming: incomingMap.get(fileName) ?? [],
       body: note.body,
-    });
+    }));
   }
   // Library documents, in a fixed reading order.
   let docOrder = 0;
@@ -575,7 +654,7 @@ async function parseLibrary(): Promise<LibraryResult> {
     if (!files.includes(fileName)) continue;
     const raw = await readFile(join(LIBRARY_DIR, fileName), "utf8");
     const note = parseNoteMarkdown(fileName, raw);
-    notes.push({
+    notes.push(clampNote({
       fileName,
       kind: "doc",
       title: note.title,
@@ -596,7 +675,7 @@ async function parseLibrary(): Promise<LibraryResult> {
       outgoing: [],
       incoming: [],
       body: note.body,
-    });
+    }));
   }
 
   const researchNotes = notes.filter((n) => n.kind === "note");
@@ -605,7 +684,11 @@ async function parseLibrary(): Promise<LibraryResult> {
     totalNotes: researchNotes.length,
     totalCategories: indexCategories.length,
     totalChars: researchNotes.reduce((sum, n) => sum + n.charCount, 0),
-    categories: indexCategories.map((c) => ({ name: c.name, noteCount: c.entries.length })),
+    // Count notes that exist: an index entry may point at a missing file.
+    categories: indexCategories.map((c) => ({
+      name: c.name,
+      noteCount: researchNotes.filter((n) => n.category === c.name).length,
+    })),
     notes,
   };
 }

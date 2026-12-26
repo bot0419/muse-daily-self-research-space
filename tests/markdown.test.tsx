@@ -49,6 +49,8 @@ test("heading ids match the parser's table of contents", async () => {
     "",
     "## 比較 <tag> 語法",
     "",
+    `## ${"長".repeat(400)}`,
+    "",
     "```",
     "## 不是標題",
     "```",
@@ -59,7 +61,7 @@ test("heading ids match the parser's table of contents", async () => {
   const library = await parseFiles({ "_index.md": "# 索引\n", "a.md": `# 標題\n\n${body}` });
   const note = library.notes[0]!;
   await render(<NoteMarkdown markdown={note.body} onOpenNote={() => undefined} />);
-  expect(note.toc).toHaveLength(6);
+  expect(note.toc).toHaveLength(7);
   expect(headingIds()).toEqual(note.toc.map((t) => t.anchor));
   expect(host.querySelector("blockquote h2")?.getAttribute("id")).toBeNull();
 });

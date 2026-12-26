@@ -58,6 +58,7 @@ export function slugifyHeading(text: string, seen: Map<string, number>): string 
     .toLowerCase();
   let base = plain.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
   if (!base) base = "section";
+  base = base.slice(0, 280); // same cap as the parser's slugify
   const n = seen.get(base) ?? 0;
   seen.set(base, n + 1);
   return n === 0 ? base : `${base}-${n + 1}`;

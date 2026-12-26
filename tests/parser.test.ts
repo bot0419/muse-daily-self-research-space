@@ -67,3 +67,91 @@ test("parses headers, index data, sections and cross-references", async () => {
   expect(b?.outgoing).toEqual([]);
   expect(b?.incoming).toEqual(["a.md"]);
 });
+
+const NOTICE = "（這份內容超過閱讀器的長度上限，後面的部分沒有顯示，全文請看原始檔案。）";
+
+async function parseNote(text: string) {
+  const library = await parseFiles({ "_index.md": "# 索引\n", "a.md": text });
+  expect(contractIssues(library)).toEqual([]);
+  return library.notes[0]!;
+}
+
+test("an over-long body is cut and says so; charCount keeps the full length", async () => {
+  const body = `${"字".repeat(99).concat("\n").repeat(1000)}${"尾".repeat(1)}`;
+  expect(body.length).toBe(100001);
+  const note = await parseNote(`# t\n\n${body}\n`);
+  expect(note.body.length).toBeLessThanOrEqual(100000);
+  expect(note.body.endsWith(`\n\n${NOTICE}`)).toBe(true);
+  expect(note.charCount).toBe(100001);
+});
+
+test("a cut inside a fence closes the fence", async () => {
+  for (const fence of ["```", "~~~"]) {
+    const note = await parseNote(`# t\n\n${fence}\n${"code line\n".repeat(11000)}${fence}\n`);
+    expect(note.body.length).toBeLessThanOrEqual(100000);
+    expect(note.body.endsWith(`code line\n${fence}\n\n${NOTICE}`)).toBe(true);
+  }
+});
+
+test("an over-long single line is hard cut", async () => {
+  const note = await parseNote(`# t\n\n${"a".repeat(100001)}\n`);
+  expect(note.body.length).toBeLessThanOrEqual(100000);
+  expect(note.body.endsWith(NOTICE)).toBe(true);
+});
+
+test("oversized headings, titles and lists stay within the contract", async () => {
+  const heading = await parseNote(`# t\n\n## ${"長".repeat(400)}\n\n## ${"長".repeat(400)}\n`);
+  expect(heading.toc.map((t) => t.anchor)).toEqual(["長".repeat(280), `${"長".repeat(280)}-2`]);
+  expect((await parseNote(`# ${"題".repeat(1500)}\n`)).title).toBe("題".repeat(1000));
+  const sources = Array.from({ length: 250 }, (_, i) => `- https://example.com/${i}`).join("\n");
+  expect((await parseNote(`# t\n\n## 參考來源\n\n${sources}\n`)).sources).toHaveLength(200);
+  const questions = Array.from({ length: 120 }, (_, i) => `- 問題 ${i}？`).join("\n");
+  expect((await parseNote(`# t\n\n## 待追問題\n\n${questions}\n`)).openQuestions).toHaveLength(100);
+  const long = `https://example.com/${"x".repeat(2100)}`;
+  const note = await parseNote(`# t\n\n## 參考來源\n\n- ${long}\n- https://example.com/ok\n`);
+  expect(note.sources.map((s) => s.url)).toEqual(["https://example.com/ok"]);
+});
+
+test("an ordinary note is not altered", async () => {
+  const note = await parseNote("# t\n\n## 甲\n\n內文\n");
+  expect(note.body).toBe("## 甲\n\n內文");
+  expect(note.charCount).toBe(note.body.length);
+});
+
+test("source URLs keep balanced parentheses and labels keep brackets", async () => {
+  const wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)";
+  const bare = "https://en.wikipedia.org/wiki/Venus_(planet)";
+  const note = await parseNote(
+    [
+      "# t",
+      "",
+      "## 參考來源",
+      "",
+      `- [水星](${wiki})`,
+      `- 金星（${bare}）`,
+      "- [[2501.1] T](https://arxiv.org/abs/1)",
+      "- <https://example.com/a>",
+      "",
+    ].join("\n"),
+  );
+  expect(note.sources).toEqual([
+    { label: "水星", url: wiki },
+    { label: "[2501.1] T", url: "https://arxiv.org/abs/1" },
+    { label: bare, url: bare },
+    { label: "https://example.com/a", url: "https://example.com/a" },
+  ]);
+});
+
+test("a body line starting with Tags: stays when frontmatter has tags", async () => {
+  const note = await parseNote("---\ntags: [x]\n---\n\n# t\n\n## 甲\n\nTags: 這是內文\n");
+  expect(note.tags).toEqual(["x"]);
+  expect(note.body).toContain("Tags: 這是內文");
+});
+
+test("an index entry without a file is not counted", async () => {
+  const library = await parseFiles({
+    "_index.md": "# 索引\n\n## 甲類\n\n- [一](a.md)\n- [沒了](gone.md)\n",
+    "a.md": "# t\n",
+  });
+  expect(library.categories).toEqual([{ name: "甲類", noteCount: 1 }]);
+});
