@@ -96,6 +96,84 @@ class TopicMapTest(unittest.TestCase):
         out = self.run_cmd(topic_map.cmd_check, str(candidates))
         self.assertIn("高度重疊", out.split("[1] ", 1)[1])
 
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(topic_map.sys, "argv", ["topic_map.py", *argv]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = topic_map.main()
+        return code, out.getvalue(), err.getvalue()
+
+    def add_three_questions(self):
+        (self.notes / "a.md").write_text(
+            NOTE_A + "- Can consolidation run while the agent sleeps?\n", encoding="utf-8")
+
+    def rendered(self):
+        return (self.notes / "open-questions.md").read_text(encoding="utf-8")
+
+    def test_answering_one_question_keeps_the_others_open(self):
+        self.add_three_questions()
+        code, out, _ = self.run_main(
+            "answered", "a.md", "b.md", "--question", "Which benchmark", "a | b")
+        self.assertEqual(code, 0)
+        self.assertNotIn("WARNING closing", out)
+        self.assertEqual(self.open_questions(), [
+            "Can consolidation run while the agent sleeps?",
+            "How should an agent forget stale memories?",
+            "Why do tide pools warm unevenly at noon?",
+        ])
+        open_part, done_part = self.rendered().split("## 已回答（1 項）")
+        self.assertIn("Can consolidation run", open_part)
+        self.assertIn("How should an agent forget", open_part)
+        self.assertNotIn("Which benchmark", open_part)
+        self.assertIn("Which benchmark", done_part)
+        self.assertIn("，a | b", done_part)
+
+    def test_each_answered_question_shows_its_own_answering_note(self):
+        self.add_three_questions()
+        self.run_main("answered", "a.md", "b.md", "first", "--question", "Which benchmark")
+        self.run_main("answered", "a.md", "c.md", "--question", "How should")
+        done = self.rendered().split("## 已回答（2 項）")[1]
+        entries = done.split("\n- ")[1:]
+        by_question = {e.split("\n")[0]: e for e in entries}
+        self.assertIn("Tide pools](", by_question["Which benchmark measures recall fairly?"])
+        self.assertIn("已由 c.md 回答", by_question["How should an agent forget stale memories?"])
+
+    def test_unmatched_prefix_logs_nothing(self):
+        code, _, err = self.run_main("answered", "a.md", "b.md", "--question", "Nope")
+        self.assertEqual(code, 1)
+        self.assertIn("How should an agent forget", err)
+        self.assertFalse((self.notes / "answered-questions.log").exists())
+
+    def test_missing_arguments_print_usage(self):
+        for argv in (["a.md"], [], ["a.md", "b.md", "--question"], ["a.md", "--question", "x"]):
+            with self.subTest(argv=argv):
+                code, out, _ = self.run_main("answered", *argv)
+                self.assertEqual(code, 1)
+                self.assertIn("Usage:", out)
+        self.assertFalse((self.notes / "answered-questions.log").exists())
+
+    def test_the_old_form_warns_and_closes_every_question(self):
+        code, out, _ = self.run_main("answered", "a.md", "b.md", "two\nlines")
+        self.assertEqual(code, 0)
+        self.assertIn("WARNING closing all 2 open questions of a.md", out)
+        self.assertIn("--question", out)
+        self.assertIn("Which benchmark measures recall fairly?", out)
+        self.assertEqual(self.open_questions(), ["Why do tide pools warm unevenly at noon?"])
+        log = (self.notes / "answered-questions.log").read_text(encoding="utf-8")
+        self.assertTrue(log.endswith(" | a.md | b.md | two lines\n"), log)
+
+    def test_dangling_index_entries_are_reported(self):
+        (self.notes / "_index.md").write_text(INDEX + "- [Gone](gone.md)\n", encoding="utf-8")
+        out = self.run_cmd(topic_map.cmd_build)
+        self.assertIn("WARNING index entries without a note file: gone.md", out)
+
+    def test_quoted_date_and_block_tags(self):
+        (self.notes / "b.md").write_text(
+            "---\ndate: \"2026-03-04\"\ntags:\n  - tide\n  - 'heat'\n---\n\n# Tide pools\n",
+            encoding="utf-8")
+        note = topic_map.parse_note("b.md")
+        self.assertEqual((note["date"], note["tags"]), ("2026-03-04", ["tide", "heat"]))
+
 
 if __name__ == "__main__":
     unittest.main()

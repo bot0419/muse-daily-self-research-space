@@ -17,7 +17,7 @@ Usage:
   python3 topic_map.py build
   python3 topic_map.py query <keywords...>
   python3 topic_map.py check [candidates.json]
-  python3 topic_map.py answered <source-note.md> <answered-by.md> [note]
+  python3 topic_map.py answered <source-note.md> <answered-by.md> [note] [--question PREFIX]
 
 `check` reads the RSS candidate list (default: the latest one produced by
 rss.py fetch) and, for each candidate, reports the closest existing notes,
@@ -26,7 +26,9 @@ blocks research: if the map is missing or stale it says so plainly.
 
 Answered questions are logged in ~/workspace/agent-notes/answered-questions.log
 (one line per answer: date | source-note | answered-by | note) and moved to
-the 已回答 section of open-questions.md on the next build.
+the 已回答 section of open-questions.md on the next build. With --question the
+line ends in " | q=PREFIX" and closes only the questions of that note starting
+with PREFIX; a line without it closes every question of the note.
 """
 
 import json
@@ -105,12 +107,17 @@ def parse_note(name):
     fm_date, fm_tags = "", []
     fm_m = re.match(r"---\n(.*?)\n---\n", text, re.S)
     if fm_m:
-        dm = re.search(r"^date:\s*(\d{4}-\d{2}-\d{2})", fm_m.group(1), re.M)
+        # Accept the same forms as the reader (space/server/src/privileged.ts).
+        dm = re.search(r"""^date:\s*(["']?)(\d{4}-\d{2}-\d{2})\1""", fm_m.group(1), re.M)
         if dm:
-            fm_date = dm.group(1)
+            fm_date = dm.group(2)
         tm = re.search(r"^tags:\s*\[(.*)\]\s*$", fm_m.group(1), re.M)
         if tm:
             fm_tags = [t.strip().strip("\"'") for t in tm.group(1).split(",") if t.strip()]
+        block = re.search(r"^tags:[ \t]*\n((?:[ \t]*-[ \t]+.*(?:\n|$))+)", fm_m.group(1), re.M)
+        if block:
+            fm_tags = [line.strip()[1:].strip().strip("\"'")
+                       for line in block.group(1).splitlines()]
     date_m = re.search(r"(?:研究日期|Started|閱讀日期|日期)[：:]\s*(\d{4}-\d{2}-\d{2})", text)
     tags = fm_tags
     if not tags:
@@ -159,12 +166,21 @@ def load_answered():
     answered = {}
     if ANSWERED_LOG.exists():
         for line in ANSWERED_LOG.read_text(encoding="utf-8").splitlines():
-            parts = [p.strip() for p in line.split("|")]
+            # The question prefix comes off first: it may itself contain "|".
+            head, _, prefix = line.partition(" | q=")
+            parts = [p.strip() for p in head.split("|", 3)]
             if len(parts) >= 3 and parts[1]:
                 answered.setdefault(parts[1], []).append(
                     {"date": parts[0], "by": parts[2],
-                     "note": parts[3] if len(parts) > 3 else ""})
+                     "note": parts[3] if len(parts) > 3 else "",
+                     "question": prefix.strip()})
     return answered
+
+
+def answer_for(q, answered):
+    """The first log entry answering question q, or None while it is open."""
+    return next((a for a in answered.get(q["source"], [])
+                 if not a["question"] or q["question"].startswith(a["question"])), None)
 
 
 def load_retired():
@@ -201,6 +217,7 @@ def build_data():
             section_of[fname] = sec
             summary_of[fname] = summary
     unindexed = [f for f in files if f not in section_of]
+    dangling = sorted(f for f in section_of if not (NOTES_DIR / f).exists())
     for f in files:
         n = notes[f]
         n["section"] = section_of.get(f, "未分類（索引缺漏）")
@@ -232,7 +249,7 @@ def build_data():
     questions.sort(key=lambda q: (-q["score"], q["source"], q["question"]))
     answered = load_answered()
     return {"order": order, "sections": sections, "notes": notes,
-            "files": files, "unindexed": unindexed,
+            "files": files, "unindexed": unindexed, "dangling": dangling,
             "questions": questions, "answered": answered,
             "retired": retired}
 
@@ -300,8 +317,8 @@ def render_covered(d):
 
 def render_questions(d):
     notes, today = d["notes"], date.today().isoformat()
-    open_q = [q for q in d["questions"] if q["source"] not in d["answered"]]
-    done_q = [q for q in d["questions"] if q["source"] in d["answered"]]
+    open_q = [q for q in d["questions"] if not answer_for(q, d["answered"])]
+    done_q = [q for q in d["questions"] if answer_for(q, d["answered"])]
     lines = [
         "# 未解問題清單",
         "",
@@ -331,7 +348,7 @@ def render_questions(d):
         lines += [f"## 已回答（{len(done_q)} 項）", ""]
         for q in done_q:
             src = notes[q["source"]]
-            ans = d["answered"][q["source"]][0]
+            ans = answer_for(q, d["answered"])
             by = notes.get(ans["by"])
             by_txt = link(by) if by else ans["by"]
             lines.append(f"- {q['question']}")
@@ -361,7 +378,7 @@ def cmd_build():
                                      "section", "summary", "tokens")}
                   for n in (d["notes"][f] for f in d["files"])],
         "open_questions": [{k: q[k] for k in ("question", "source", "section", "score")}
-                           for q in d["questions"] if q["source"] not in d["answered"]],
+                           for q in d["questions"] if not answer_for(q, d["answered"])],
     }
     (NOTES_DIR / "topic-map.json").write_text(
         json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -372,6 +389,8 @@ def cmd_build():
         print("WARNING index gaps (in map under 未分類): " + ", ".join(d["unindexed"]))
     else:
         print("index reconciliation: every note file appears in _index.md")
+    if d["dangling"]:
+        print("WARNING index entries without a note file: " + ", ".join(d["dangling"]))
     return 0
 
 
@@ -457,12 +476,44 @@ def cmd_check(path):
     return 0
 
 
-def cmd_answered(source, by, note):
-    line = f"{date.today().isoformat()} | {source} | {by} | {note}\n"
+def cmd_answered(source, by, note, question=None):
+    note = " ".join(note.splitlines())
+    d = build_data()
+    open_q = [q["question"] for q in d["questions"]
+              if q["source"] == source and not answer_for(q, d["answered"])]
+    line = f"{date.today().isoformat()} | {source} | {by} | {note}"
+    if question is not None:
+        question = " ".join(question.splitlines()).strip()
+        if not any(q.startswith(question) for q in open_q):
+            print(f"no open question of {source} starts with: {question}", file=sys.stderr)
+            for q in open_q:
+                print(f"  {q}", file=sys.stderr)
+            return 1
+        line += f" | q={question}"
+    elif len(open_q) > 1:
+        print(f"WARNING closing all {len(open_q)} open questions of {source} "
+              "(use --question PREFIX to close only one):")
+        for q in open_q:
+            print(f"  {q}")
+    line += "\n"
     with ANSWERED_LOG.open("a", encoding="utf-8") as fh:
         fh.write(line)
     print(f"logged: {line.strip()}")
     return cmd_build()
+
+
+def parse_answered_args(args):
+    """(source, by, note, question) from the command line, or None if unusable."""
+    rest, question = list(args), None
+    if "--question" in rest:
+        i = rest.index("--question")
+        if i + 1 >= len(rest) or not rest[i + 1].strip():
+            return None
+        question = rest[i + 1]
+        del rest[i:i + 2]
+    if len(rest) < 2:
+        return None
+    return rest[0], rest[1], " ".join(rest[2:]), question
 
 
 def main():
@@ -477,7 +528,9 @@ def main():
     if cmd == "check":
         return cmd_check(args[0] if args else None)
     if cmd == "answered":
-        return cmd_answered(args[0], args[1], " ".join(args[2:]))
+        parsed = parse_answered_args(args)
+        if parsed:
+            return cmd_answered(*parsed)
     print(__doc__)
     return 1
 
