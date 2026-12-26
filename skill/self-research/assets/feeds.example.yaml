@@ -1,0 +1,22 @@
+# Example RSS feed list for self-research.
+# Copy this file to feeds.yaml in the same directory and replace the
+# entries with the owner's own sources. The real feed list is personal
+# and does not belong in the public repository.
+# Manage the list with scripts/rss.py feeds add/remove/list and record
+# the reason for each change in `note`.
+feeds:
+  - name: "arXiv — Artificial Intelligence (cs.AI)"
+    url: "https://rss.arxiv.org/rss/cs.AI"
+    category: "papers"
+    added: "2026-01-01"
+    note: "Example entry; replace with the owner's sources"
+  - name: "Quanta Magazine"
+    url: "https://www.quantamagazine.org/feed/"
+    category: "science"
+    added: "2026-01-01"
+    note: "Example entry; replace with the owner's sources"
+  - name: "Hacker News (100 points or more)"
+    url: "https://hnrss.org/newest?points=100"
+    category: "tech"
+    added: "2026-01-01"
+    note: "Example entry; replace with the owner's sources"

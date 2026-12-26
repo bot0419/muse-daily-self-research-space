@@ -1,0 +1,5 @@
+name: self_research
+title: "Self-Research"
+description: "Conduct Yuna's self-directed research session: pick one topic that genuinely interests her, research it against primary sources, and write a personal study note into ~/workspace/agent-notes/ with index update and self-review. Use for the daily 01:00 autonomous research cron and any in-session self-research. Never delegate the research or writing to subagents."
+category: "Work and knowledge"
+include_in_prompt: false

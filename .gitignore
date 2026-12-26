@@ -1,0 +1,29 @@
+# Real notes and runtime data never enter this repository.
+space/library/*.md
+!space/library/README.md
+!space/library/_index.md
+!space/library/example-*.md
+skill/self-research/assets/feeds.yaml
+
+# Generated font subsets (regenerate with space/tools/subset-fonts.py).
+space/client/src/fontData.ts
+space/client/src/assets/fonts/*.woff2
+
+# Space build products and local state.
+node_modules/
+dist/
+dist-cvm/
+.space-build/
+.space-build-cvm/
+.harness/
+audits/
+app.db
+app.db-shm
+app.db-wal
+*.tsbuildinfo
+*.tsbuildinfo.*
+bun.lock
+
+# Python caches.
+__pycache__/
+*.pyc

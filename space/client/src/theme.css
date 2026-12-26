@@ -1,0 +1,592 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+/* 研究筆記閱讀器 — a reading room, not a dashboard.
+   Direction (unslop): calm, scholarly, a little warm. Paper and ink in
+   light mode, deep warm ink under lamplight in dark mode. The blue-violet
+   #5D49C7 is Yuna's iris color, kept as ink: selection, links, search
+   matches and one key figure — a few percent of any screen. No gradients,
+   no glows. Signature: library date stamps for Started dates.
+   Type follows the blog the reference blog (its fonts.css): Iansui for
+   headings and strong text, Noto Sans TC for body and UI, Cascadia Code
+   for code, with the blog's own fallback stacks. The font files are
+   self-hosted subsets registered in fonts.ts — external font hosts do
+   not load reliably in the Muse shell, and CSS url() asset references
+   404 in this bundler, so there are deliberately no @font-face rules
+   or font <link>s here.
+   unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. */
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 40px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 44px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 56px;
+}
+
+:root {
+  color-scheme: light dark;
+  /* Warm paper ramp (light). Hairlines are primary text at ~10%. */
+  --bg: #f7f4ee;
+  --surface: #fdfbf7;
+  --surface-2: #efe9df;
+  --text: #1f1b16;
+  --dim: #5e554a;
+  --muted: #756a5c;
+  --border: rgb(31 27 22 / 0.12);
+  --border-strong: rgb(31 27 22 / 0.22);
+  --accent: #5d49c7;
+  --accent-soft: #ebe7f8;
+  --on-accent: #ffffff;
+  --tan: #9a5b3c;
+  --code-bg: #efe9df;
+  --shadow-page: 0 1px 2px rgb(31 27 22 / 0.05), 0 12px 32px rgb(31 27 22 / 0.06);
+  --radius: 12px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* The blog's stacks, verbatim: --font-system-ui for body and UI,
+     --font-antique (Iansui first) for headings and strong text followed by
+     the system stack, --font-monospace-code for code and figures. */
+  --font-sans: "Noto Sans TC", "Noto Sans JP", "Noto Sans SC", "Noto Sans",
+    "Noto Color Emoji", "Microsoft JhengHei", "Heiti TC", system-ui,
+    sans-serif;
+  --font-display: "Iansui", Superclarendon, "Bookman Old Style",
+    "URW Bookman", "URW Bookman L", "Georgia Pro", Georgia, serif,
+    "Noto Sans TC", "Noto Sans JP", "Noto Sans SC", "Noto Sans",
+    "Noto Color Emoji", "Microsoft JhengHei", "Heiti TC", system-ui,
+    sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo,
+    Consolas, "DejaVu Sans Mono", monospace;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Warm ink ramp (dark): lamplight, not blue-black. Depth comes from
+       surface steps and hairlines, never shadows or glows. */
+    --bg: #161513;
+    --surface: #1e1b18;
+    --surface-2: #292520;
+    --text: #efe9de;
+    --dim: #b3aa9c;
+    --muted: #948b7d;
+    --border: rgb(239 233 222 / 0.11);
+    --border-strong: rgb(239 233 222 / 0.22);
+    --accent: #b7abf5;
+    --accent-soft: #2e2a40;
+    --on-accent: #1f1b16;
+    --tan: #d29a7e;
+    --code-bg: #292520;
+    --shadow-page: none;
+  }
+}
+
+@layer base {
+  html {
+    line-break: strict;
+  }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+  button {
+    cursor: pointer;
+    transition: color 150ms var(--ease), background-color 150ms var(--ease),
+      border-color 150ms var(--ease), opacity 150ms var(--ease);
+  }
+  button:active {
+    transform: scale(0.98);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.balance {
+  text-wrap: balance;
+}
+
+/* Section heading: a quiet mono catalog numeral plus a plain label.
+   No tracked micro-labels above every heading. */
+.section-label {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--dim);
+}
+.section-label .numeral {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--tan);
+  font-variant-numeric: tabular-nums;
+}
+.section-label::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+  transform: translateY(-3px);
+}
+
+/* Signature: the library date stamp. Mono, hairline frame, iris ink.
+   Used wherever a note's Started date appears, and nowhere else. */
+.date-stamp {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 4px;
+  padding: 4px 7px 3px;
+  white-space: nowrap;
+}
+.date-stamp-tilt {
+  transform: rotate(-2deg);
+}
+
+/* One short entrance: fade and rise, staggered by inline delay. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rise {
+  animation: rise-in 420ms var(--ease) both;
+}
+
+/* ---- 筆記內文的 Markdown 排版 ------------------------------------------- */
+.note-body {
+  font-family: var(--font-sans);
+  /* Content type sized for the primary 1420x776 viewport: a clear step
+     up from the previous 17px, with line-height and spacing in proportion.
+     Phones get 18px so the measure stays comfortable at narrow widths. */
+  font-size: 18px;
+  line-height: 1.82;
+  color: var(--text);
+  overflow-wrap: break-word;
+  counter-reset: note-section;
+}
+.note-body > *:first-child {
+  margin-top: 0;
+}
+.note-body p {
+  margin: 1em 0;
+}
+.note-body h2 {
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 400;
+  line-height: 1.5;
+  margin: 2.3em 0 0.7em;
+  padding-top: 1em;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 84px;
+  text-wrap: balance;
+}
+/* Quiet mono numerals on section headings, counted by CSS. The footnote
+   label heading is excluded so it neither shows nor shifts the count. */
+.note-body h2:not(.sr-only) {
+  counter-increment: note-section;
+}
+.note-body h2:not(.sr-only)::before {
+  content: counter(note-section, decimal-leading-zero);
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tan);
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.note-body h2:first-of-type {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0.4em;
+}
+.note-body h3 {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 400;
+  line-height: 1.55;
+  margin: 1.85em 0 0.55em;
+  scroll-margin-top: 84px;
+  text-wrap: balance;
+}
+.note-body h4 {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 400;
+  margin: 1.6em 0 0.5em;
+  scroll-margin-top: 84px;
+}
+.note-body h5 {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 400;
+  margin: 1.5em 0 0.5em;
+  scroll-margin-top: 84px;
+}
+.note-body h6 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 400;
+  margin: 1.4em 0 0.5em;
+  color: var(--dim);
+  scroll-margin-top: 84px;
+}
+.note-body a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 150ms var(--ease);
+}
+.note-body a:hover {
+  text-decoration-color: var(--accent);
+}
+.note-body strong {
+  /* The blog sets strong text in the antique stack too. */
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+.note-body em {
+  /* CJK has no true italic; emphasis is weight and color, never slant. */
+  font-style: normal;
+  font-weight: 600;
+}
+.note-body ul,
+.note-body ol {
+  margin: 1em 0;
+  padding-left: 1.6em;
+}
+.note-body ul {
+  list-style: disc;
+}
+.note-body ol {
+  list-style: decimal;
+}
+.note-body li {
+  margin: 0.35em 0;
+}
+.note-body li::marker {
+  color: var(--muted);
+}
+.note-body li > p {
+  margin: 0.4em 0;
+}
+.note-body blockquote {
+  margin: 1.7em 0;
+  padding: 0.1em 0 0.1em 1.2em;
+  border-left: 1px solid var(--tan);
+  color: var(--dim);
+  font-size: 20px;
+  line-height: 1.85;
+}
+.note-body blockquote p {
+  margin: 0.4em 0;
+}
+.note-body code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 0.12em 0.38em;
+}
+.note-body pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  overflow-x: auto;
+  margin: 1.5em 0;
+  line-height: 1.65;
+}
+.note-body pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 14.5px;
+}
+.note-body hr {
+  border: none;
+  border-top: 1px solid var(--border-strong);
+  margin: 2.6em auto;
+  width: 72px;
+}
+.note-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+.note-body table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 15.5px;
+  line-height: 1.65;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.note-body th,
+.note-body td {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 12px 8px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.note-body th {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--dim);
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+.note-body .table-scroll {
+  overflow-x: auto;
+  margin: 1.5em 0;
+}
+.note-body .table-scroll table {
+  margin: 0;
+}
+/* 視覺隱藏但保留給輔助科技（GFM 註腳區的 "Footnotes" 標題用這個 class） */
+.note-body .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* 註腳 */
+.note-body .footnotes {
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--dim);
+  border-top: 1px solid var(--border);
+  margin-top: 2.8em;
+  padding-top: 1em;
+}
+.note-body .footnotes hr {
+  display: none;
+}
+.note-body sup a {
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 0.74em;
+  padding: 0 1px;
+}
+.note-body [id^="user-content-fn"] {
+  scroll-margin-top: 84px;
+}
+.note-body input[type="checkbox"] {
+  min-height: 0;
+  margin-right: 0.4em;
+  accent-color: var(--accent);
+}
+/* 搜尋命中標記 */
+mark {
+  background: var(--accent-soft);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 0.12em;
+  font-weight: 600;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* ---- 數學式（Math.tsx 的輕量 TeX 渲染） -------------------------------- */
+.math {
+  font-family: Georgia, "Times New Roman", serif;
+  white-space: nowrap;
+}
+.math-display {
+  display: block;
+  text-align: center;
+  margin: 1.1em 0;
+  font-size: 1.06em;
+  line-height: 1.7;
+  overflow-x: auto;
+  white-space: normal;
+}
+.math sub,
+.math sup {
+  font-size: 0.72em;
+  line-height: 0;
+}
+.math-func {
+  font-style: normal;
+}
+.math-text {
+  font-style: normal;
+}
+.math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  text-align: center;
+  vertical-align: middle;
+  margin: 0 0.18em;
+}
+.math-frac-num {
+  border-bottom: 1px solid currentColor;
+  padding: 0 0.32em;
+  font-size: 0.82em;
+  line-height: 1.3;
+}
+.math-frac-den {
+  padding: 0 0.32em;
+  font-size: 0.82em;
+  line-height: 1.3;
+}
+.math-sqrt-body {
+  border-top: 1px solid currentColor;
+  padding: 0 0.1em;
+}
+.math-bracket {
+  font-size: 1.25em;
+  vertical-align: middle;
+}
+.math-cases {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  vertical-align: middle;
+  text-align: left;
+}
+.math-cases-brace {
+  font-size: 2em;
+  line-height: 1;
+  font-weight: 400;
+}
+.math-cases-rows {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.15em;
+}
+.math-cases-row {
+  display: flex;
+  gap: 0.9em;
+  white-space: nowrap;
+}
+.math-overline {
+  text-decoration: overline;
+}
+.math-underline {
+  text-decoration: underline;
+}
+
+/* 圖片不自動載入：只顯示替代文字與網址，由讀者自行決定是否打開。 */
+.note-body .image-placeholder {
+  display: block;
+  margin: 1.2em 0;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 12px 16px;
+  font-family: var(--font-sans);
+}
+.note-body .image-placeholder-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--dim);
+}
+.note-body .image-placeholder-url {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* 面板裡的緊縮版內文（待追問題條目、一句話引文）。 */
+.note-body-compact {
+  font-size: 16.5px;
+  line-height: 1.78;
+}
+.note-body-compact p {
+  margin: 0.25em 0;
+}
+.note-body-compact ul,
+.note-body-compact ol {
+  margin: 0.3em 0;
+}
+.note-body-compact h2::before {
+  content: none;
+}
+
+
+/* Primary design viewport is 1420x776 (desktop): content type steps up
+   again there, headings keep their proportions. */
+@media (min-width: 1024px) {
+  .note-body {
+    font-size: 19.5px;
+    line-height: 1.85;
+  }
+  .note-body h2 {
+    font-size: 27px;
+  }
+  .note-body h3 {
+    font-size: 22.5px;
+  }
+  .note-body h4 {
+    font-size: 20px;
+  }
+  .note-body blockquote {
+    font-size: 21px;
+  }
+  .section-label {
+    font-size: 15px;
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "description": "A research-note reader for the nightly research library: every note is parsed purely by code (categories and order from the index file, verbatim full text, source links and open questions extracted by parsing, counts computed), with full-text search, category browsing, and an editorial reading view. No database: the Markdown copies in the space's library folder are parsed fresh on every request, so a newly copied note appears on the next page load.",
+  "entry": "client/dist/index.html",
+  "name": "研究筆記閱讀器",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "mei-ri-yan-jiu-zhai-yao",
+  "targets": [
+    "mobile",
+    "desktop",
+    "widget"
+  ]
+}
