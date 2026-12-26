@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   ChevronDown,
+  Download,
   RefreshCw,
   Search,
   X,
@@ -636,6 +637,34 @@ function ReadingProgress({ articleRef, resetKey }: {
   );
 }
 
+function DownloadNote({ fileName }: { fileName: string }) {
+  const download = useMutation({
+    mutationFn: async () => {
+      const { base64 } = await api.downloadNote({ fileName });
+      if (base64 === null) throw new Error("Note file not found");
+      const link = document.createElement("a");
+      link.download = fileName;
+      link.href = `data:text/markdown;charset=utf-8;base64,${base64}`;
+      link.click();
+    },
+  });
+
+  return (
+    <div className="flex flex-col items-end">
+      <button
+        type="button"
+        onClick={() => download.mutate()}
+        disabled={download.isPending}
+        className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm font-medium text-[var(--dim)] hover:text-[var(--accent)] disabled:opacity-50"
+      >
+        <Download size={15} strokeWidth={1.5} aria-hidden="true" />
+        {download.isPending ? "準備下載中" : "下載 Markdown"}
+      </button>
+      {download.isError && <p role="alert" className="text-sm text-[var(--tan)]">下載失敗，請再試一次。</p>}
+    </div>
+  );
+}
+
 function Reader({ fileName, onOpenNote, onBack }: {
   fileName: string;
   onOpenNote: (fileName: string) => void;
@@ -660,10 +689,13 @@ function Reader({ fileName, onOpenNote, onBack }: {
   return (
     <div className="mx-auto max-w-[1092px]">
       <ReadingProgress articleRef={articleRef} resetKey={note.fileName} />
-      <button type="button" onClick={onBack} className="flex items-center gap-1.5 rounded-lg py-1 pr-2 text-sm font-medium text-[var(--dim)] hover:text-[var(--accent)]" aria-label="回到書庫">
-        <ArrowLeft size={15} strokeWidth={1.5} aria-hidden="true" />
-        回到書庫
-      </button>
+      <div className="flex max-w-[760px] flex-wrap items-start justify-between gap-2">
+        <button type="button" onClick={onBack} className="flex items-center gap-1.5 rounded-lg py-2 pr-2 text-sm font-medium text-[var(--dim)] hover:text-[var(--accent)]" aria-label="回到書庫">
+          <ArrowLeft size={15} strokeWidth={1.5} aria-hidden="true" />
+          回到書庫
+        </button>
+        <DownloadNote key={note.fileName} fileName={note.fileName} />
+      </div>
 
       <div className="mt-5 xl:grid xl:grid-cols-[minmax(0,760px)_264px] xl:gap-12">
         <div ref={articleRef} className="min-w-0 max-w-[760px]">

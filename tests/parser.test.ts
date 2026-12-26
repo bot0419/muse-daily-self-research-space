@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { contractIssues, parseFiles } from "./library";
+import { PrivilegedHandlers } from "../space/server/src/privileged";
 
 const INDEX = "# 索引\n\n## 甲類\n\n- [甲一](a.md)\n\n## 乙類\n\n- [乙一](b.md)\n";
 
@@ -32,6 +33,21 @@ const A = [
 ].join("\n");
 
 const B = "# 筆記乙\n\nStarted: 2026-01-05\nTags: x、y\n\n## 內容\n\n乙的正文。\n";
+
+test("downloads preserve the original bytes beyond the reader's display limit", async () => {
+  const raw = "\uFEFF" + A.replaceAll("\n", "\r\n") + "字".repeat(100_001) + "\r\n";
+  await parseFiles({ "_index.md": INDEX, "a.md": raw, "README.md": "" });
+  const { base64 } = await PrivilegedHandlers.readNoteSource({ fileName: "a.md" });
+  expect(base64).toBe(Buffer.from(raw).toString("base64"));
+  expect(await PrivilegedHandlers.readNoteSource({ fileName: "README.md" })).toEqual({ base64: "" });
+});
+
+test("downloads accept only exact filenames of readable Markdown pages", async () => {
+  await parseFiles({ "_index.md": INDEX, "a.md": A, "private.txt": "private" });
+  for (const fileName of ["_index.md", "private.txt", "missing.md", "../library/a.md", "./a.md"]) {
+    expect(await PrivilegedHandlers.readNoteSource({ fileName })).toEqual({ base64: null });
+  }
+});
 
 test("parses headers, index data, sections and cross-references", async () => {
   const library = await parseFiles({ "_index.md": INDEX, "a.md": A, "b.md": B });

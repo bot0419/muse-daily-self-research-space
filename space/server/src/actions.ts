@@ -1,12 +1,13 @@
 // Actions for 研究筆記閱讀器.
 //
-// There is no database in this reader. Every action call runs the
+// There is no database in this reader. Browsing, reading and search run the
 // privileged `readNoteLibrary` handler, which reads the Markdown copies in
 // this space's `library/` folder and parses them deterministically at
 // request time (see server/src/privileged.ts); the actions then shape the
 // parse result in memory. Nothing is stored in tables, and no model
 // writes or rewrites any content at any point: every displayed string is
-// verbatim file content or a count computed by the parser.
+// verbatim file content or a count computed by the parser. Downloads read
+// just the requested file, bypassing the parser and its display limits.
 //
 // Why the copies in `library/`: privileged handlers are confined to the
 // space's own directory tree and cannot read ~/workspace/agent-notes/
@@ -173,6 +174,16 @@ export const Actions = {
         docs,
         newestDated,
       };
+    },
+  }),
+
+  downloadNote: defineAction({
+    description: "下載指定筆記或筆記庫文件的完整 Markdown 原始檔。",
+    request: z.object({ fileName: z.string().min(1).max(300) }),
+    response: z.object({ base64: z.string().nullable() }),
+    privileged: [Privileged.readNoteSource],
+    handler(ctx, args) {
+      return ctx.executePrivileged(Privileged.readNoteSource, args);
     },
   }),
 

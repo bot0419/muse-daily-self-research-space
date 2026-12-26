@@ -75,6 +75,15 @@ async function click(host: HTMLElement, label: string) {
 
 const main = (host: HTMLElement) => host.querySelector("main")!.textContent;
 
+test("a removed file shows a download error without closing the note", async () => {
+  const host = await renderApp(INDEXED, { downloadNote: async () => ({ base64: null }) });
+  await click(host, "甲類");
+  await click(host, "筆記一");
+  await click(host, "下載 Markdown");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("下載失敗");
+  expect(host.querySelector("article")?.textContent).toContain("內文");
+});
+
 test("the featured section and article have independent targets for duplicate headings", async () => {
   const host = await renderApp({
     ...INDEXED,

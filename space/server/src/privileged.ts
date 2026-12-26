@@ -14,8 +14,8 @@
 // ~/workspace/agent-notes/ directly. The nightly research job copies the
 // .md files byte-for-byte into `library/` right after it writes and
 // verifies the new note (a plain file copy — it never reads or rewrites
-// their content). There is no database: every action call runs this
-// handler and parses the copies fresh, so a newly copied file appears on
+// their content). There is no database: the reader parses the copies
+// fresh, so a newly copied file appears on
 // the next page load with no refresh step and no stored parse to go stale.
 
 import { readdir, readFile } from "node:fs/promises";
@@ -26,6 +26,10 @@ import { definePrivilegedContracts, definePrivilegedHandlers, z } from "@hatch/s
 // the generated contract module, so every schema must be written inline
 // here — it cannot reference local constants.
 export const Privileged = definePrivilegedContracts({
+  readNoteSource: {
+    request: z.object({ fileName: z.string().min(1).max(300) }),
+    response: z.object({ base64: z.string().nullable() }),
+  },
   readNoteLibrary: {
     request: z.object({}),
     response: z.object({
@@ -123,6 +127,10 @@ type LibraryResult = {
 
 export const PrivilegedHandlers = definePrivilegedHandlers(Privileged, {
   readNoteLibrary: async () => parseLibrary(),
+  readNoteSource: async ({ fileName }) => {
+    if (!(await listNoteFiles()).includes(fileName)) return { base64: null };
+    return { base64: await readFile(join(LIBRARY_DIR, fileName), "base64") };
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -625,8 +633,18 @@ function parseIndex(text: string): { name: string; entries: { fileName: string; 
   return categories;
 }
 
+async function listNoteFiles(): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of await readdir(LIBRARY_DIR, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== INDEX_FILE) {
+      files.push(entry.name);
+    }
+  }
+  return files;
+}
+
 async function parseLibrary(): Promise<LibraryResult> {
-  const files = (await readdir(LIBRARY_DIR)).filter((f) => f.endsWith(".md"));
+  const files = await listNoteFiles();
   const indexText = await readFile(join(LIBRARY_DIR, INDEX_FILE), "utf8");
   const indexCategories = parseIndex(indexText);
   const indexMap = new Map<string, { category: string; line: string; order: number }>();
@@ -637,7 +655,7 @@ async function parseLibrary(): Promise<LibraryResult> {
     }
   }
 
-  const noteFiles = files.filter((f) => f !== INDEX_FILE && !DOC_FILES.includes(f)).sort();
+  const noteFiles = files.filter((f) => !DOC_FILES.includes(f)).sort();
   const parsed = new Map<string, RawNote>();
   for (const fileName of noteFiles) {
     const raw = await readFile(join(LIBRARY_DIR, fileName), "utf8");
