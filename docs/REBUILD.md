@@ -6,7 +6,7 @@
 
 - Muse 帳號與可用的工作區。
 - Python 3，用來執行技能腳本與字型子集腳本。
-- fontTools 套件，字型子集腳本需要它。
+- fontTools 與 brotli 套件，字型子集腳本需要它們，brotli 用於 WOFF2 壓縮。
 - 兩套文風規範技能，來源與安裝位置寫在 README 的相依技能一節。
 
 ## 步驟一，安裝技能
@@ -36,9 +36,11 @@
 字型產生檔不進 repo，建置閱讀器之前要先產生。
 
 1. 從 Google Fonts 官方 repo 下載三套 OFL 字型的原始檔，放到一個暫存目錄：
-   - Iansui
-   - Noto Sans TC
-   - Cascadia Code
+   - `Iansui-Regular.ttf`：<https://github.com/google/fonts/raw/main/ofl/iansui/Iansui-Regular.ttf>
+   - `NotoSansTC[wght].ttf`：<https://github.com/google/fonts/raw/main/ofl/notosanstc/NotoSansTC%5Bwght%5D.ttf>
+   - `CascadiaCode[wght].ttf`：<https://github.com/google/fonts/raw/main/ofl/cascadiacode/CascadiaCode%5Bwght%5D.ttf>
+
+   檔名保留網址編碼（例如 `NotoSansTC%5Bwght%5D.ttf`）或寫成方括號，腳本都能讀取。授權檔已經在 repo 的 `space/client/src/assets/fonts/` 裡，不需要另外下載。
 2. 執行 `python3 space/tools/subset-fonts.py <字型來源目錄>`。
 3. 確認腳本產生了兩個輸出：
    - `space/client/src/fontData.ts`
