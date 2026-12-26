@@ -20,4 +20,4 @@
 
 ## 授權
 
-這個 repo 的程式碼與文件採用 GNU Affero General Public License v3.0（SPDX 識別碼 `AGPL-3.0-only`），完整條款在根目錄的 `LICENSE` 檔案。字型子集的來源字型採用 SIL Open Font License 1.1，三份授權文字放在 `space/client/src/assets/fonts/` 底下，檔名以 `OFL-` 開頭，重新散布字型時要一併附上。
+這個 repo 的程式碼與文件採用 GNU Affero General Public License v3.0 或更新版本（SPDX 識別碼 `AGPL-3.0-or-later`），完整條款在根目錄的 `LICENSE` 檔案。字型子集的來源字型採用 SIL Open Font License 1.1，三份授權文字放在 `space/client/src/assets/fonts/` 底下，檔名以 `OFL-` 開頭，重新散布字型時要一併附上。
