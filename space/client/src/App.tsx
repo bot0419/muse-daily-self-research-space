@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
+import { UNINDEXED_CATEGORY, withUnindexed } from "./categories";
 import { NoteMarkdown } from "./Markdown";
 
 type LibraryData = ApiResponse<typeof api, "getLibrary">;
@@ -127,7 +128,17 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const data = library.data;
+  // Choosing a category leaves any active search, or the results would hide it.
+  const selectCategory = (nextCategory: string | null) => {
+    setSearchText("");
+    setQuery("");
+    goBrowse(nextCategory);
+  };
+
+  const data = useMemo(
+    () => library.data && { ...library.data, categories: withUnindexed(library.data.categories, library.data.notes) },
+    [library.data],
+  );
   const searching = query.length > 0;
   const refreshing = library.isRefetching;
 
@@ -139,7 +150,7 @@ export function App() {
           <RailNav
             data={data}
             category={category}
-            onSelectCategory={goBrowse}
+            onSelectCategory={selectCategory}
             onOpenNote={openNote}
             searchText={searchText}
             onSearchText={setSearchText}
@@ -176,16 +187,16 @@ export function App() {
                 <details className="group mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                   <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
                     <span>
-                      依分類瀏覽{data ? `（${data.categories.length} 個分類）` : ""}
+                      依分類瀏覽{data ? `（${data.meta?.totalCategories ?? 0} 個分類）` : ""}
                       {category !== null ? `：${category}` : ""}
                     </span>
                     <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-[var(--muted)] transition-transform duration-200 group-open:rotate-180" />
                   </summary>
                   <div className="border-t border-[var(--border)] px-4 py-3">
                     <div className="flex flex-wrap gap-2">
-                      <CategoryChip label="全部" active={category === null} onClick={() => setCategory(null)} />
+                      <CategoryChip label="全部" active={category === null} onClick={() => selectCategory(null)} />
                       {data?.categories.map((c) => (
-                        <CategoryChip key={c.name} label={`${c.name} ${c.noteCount}`} active={category === c.name} onClick={() => setCategory(c.name)} />
+                        <CategoryChip key={c.name} label={`${c.name} ${c.noteCount}`} active={category === c.name} onClick={() => selectCategory(c.name)} />
                       ))}
                     </div>
                     {data && data.docs.length > 0 && (
@@ -215,13 +226,13 @@ export function App() {
                 </div>
               )}
               {data && data.meta && searching && (
-                <SearchResults query={query} results={search.data?.results ?? []} loading={search.isPending} onOpenNote={openNote} onClear={() => setSearchText("")} />
+                <SearchResults query={query} results={search.data?.results ?? []} loading={search.isPending} error={search.isError} onOpenNote={openNote} onClear={() => setSearchText("")} />
               )}
               {data && data.meta && !searching && category !== null && (
                 <CategoryBrowse data={data} category={category} sort={sort} onSort={setSort} onOpenNote={openNote} />
               )}
               {data && data.meta && !searching && category === null && (
-                <Home data={data} onOpenNote={openNote} onSelectCategory={goBrowse} />
+                <Home data={data} onOpenNote={openNote} onSelectCategory={selectCategory} />
               )}
             </>
           )}
@@ -239,6 +250,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
         <span className="sr-only">搜尋筆記（標題、索引與全文）</span>
         <input
           type="search"
+          maxLength={100}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder="搜尋筆記"
@@ -455,7 +467,7 @@ function CategoryBrowse({ data, category, sort, onSort, onOpenNote }: {
   onSort: (sort: SortMode) => void;
   onOpenNote: (fileName: string) => void;
 }) {
-  const notes = useMemo(() => sortNotes(data.notes.filter((n) => n.category === category), sort), [data.notes, category, sort]);
+  const notes = useMemo(() => sortNotes(data.notes.filter((n) => (category === UNINDEXED_CATEGORY ? n.category === null : n.category === category)), sort), [data.notes, category, sort]);
   return (
     <section className="mx-auto max-w-[960px]">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
@@ -547,10 +559,11 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
   );
 }
 
-function SearchResults({ query, results, loading, onOpenNote, onClear }: {
+function SearchResults({ query, results, loading, error, onOpenNote, onClear }: {
   query: string;
   results: SearchResult[];
   loading: boolean;
+  error: boolean;
   onOpenNote: (fileName: string) => void;
   onClear: () => void;
 }) {
@@ -560,7 +573,7 @@ function SearchResults({ query, results, loading, onOpenNote, onClear }: {
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
         <div>
           <h1 className="font-display balance text-3xl leading-snug">搜尋「{query}」</h1>
-          <p className="font-mono-num mt-2 text-[13px] text-[var(--dim)]">{loading ? "搜尋中" : `共 ${results.length} 篇符合（上限 50 篇）`}</p>
+          <p className="font-mono-num mt-2 text-[13px] text-[var(--dim)]">{error ? "搜尋失敗" : loading ? "搜尋中" : `共 ${results.length} 篇符合（上限 50 篇）`}</p>
         </div>
         <button type="button" onClick={onClear} className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-sm font-medium hover:border-[var(--border-strong)]">
           <X size={14} strokeWidth={1.5} aria-hidden="true" />
@@ -586,7 +599,8 @@ function SearchResults({ query, results, loading, onOpenNote, onClear }: {
           </li>
         ))}
       </ul>
-      {!loading && results.length === 0 && <p className="py-16 text-center text-[var(--dim)]">沒有筆記提到「{query}」。</p>}
+      {error && <p className="py-16 text-center text-[var(--dim)]">搜尋失敗，請稍後再試一次。</p>}
+      {!error && !loading && results.length === 0 && <p className="py-16 text-center text-[var(--dim)]">沒有筆記提到「{query}」。</p>}
     </section>
   );
 }
