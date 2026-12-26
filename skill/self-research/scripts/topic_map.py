@@ -43,6 +43,7 @@ GOAL_FILES = Path(os.environ.get("SELF_RESEARCH_GOAL_FILES",
                                  Path.home() / "workspace/goals/goal/files"))
 INDEX = NOTES_DIR / "_index.md"
 ANSWERED_LOG = NOTES_DIR / "answered-questions.log"
+RETIRED_LOG = NOTES_DIR / "retired-questions.log"
 GENERATED = {"_index.md", "README.md", "topic-map.md", "covered-topics.md",
              "open-questions.md"}
 
@@ -165,6 +166,30 @@ def load_answered():
     return answered
 
 
+def load_retired():
+    """Questions removed from the open list without being answered:
+    non-questions (limitation/conclusion statements), duplicates,
+    stale news-cycle items, and single-paper details not worth a
+    night. One line per question in retired-questions.log:
+    date | source-note | reason | question-prefix. Deleting a line
+    restores the question on the next build."""
+    retired = []
+    if RETIRED_LOG.exists():
+        for line in RETIRED_LOG.read_text(encoding="utf-8").splitlines():
+            if line.startswith("#"):
+                continue
+            parts = [x.strip() for x in line.split("|", 3)]
+            if len(parts) == 4 and parts[1] and parts[3]:
+                retired.append({"date": parts[0], "source": parts[1],
+                                "reason": parts[2], "prefix": parts[3]})
+    return retired
+
+
+def is_retired(q, retired):
+    return any(r["source"] == q["source"]
+               and q["question"].startswith(r["prefix"]) for r in retired)
+
+
 def build_data():
     order, sections = parse_index()
     files = note_files()
@@ -184,6 +209,8 @@ def build_data():
     questions = []
     for f in files:
         questions.extend(extract_questions(notes[f]))
+    retired = load_retired()
+    questions = [q for q in questions if not is_retired(q, retired)]
     # Priority: cross-note resonance + section weight + recency + explicit 待追.
     latest = max((n["date"] for n in notes.values() if n["date"]), default="")
     token_notes = Counter()
@@ -205,7 +232,8 @@ def build_data():
     answered = load_answered()
     return {"order": order, "sections": sections, "notes": notes,
             "files": files, "unindexed": unindexed,
-            "questions": questions, "answered": answered}
+            "questions": questions, "answered": answered,
+            "retired": retired}
 
 
 def link(note):
@@ -280,7 +308,9 @@ def render_questions(d):
         "並依研究價值與延續性排序：跨多篇筆記反覆出現的主題共振、核心研究線"
         "（後設歸納、自我哲學、記憶、安全）的權重、以及出處筆記的新近程度。"
         "每晚選題時優先處理本清單前段的問題；新筆記若回答了某項問題，"
-        "會移入文末「已回答」區並註明回答筆記。",
+        "會移入文末「已回答」區並註明回答筆記。"
+        + (f"另有 {len(d['retired'])} 項已移除（非問題陳述、重複、過時或不重要，"
+           "紀錄在 retired-questions.log，刪行即可還原）。" if d["retired"] else ""),
         "",
     ]
     tiers = [("第一優先", open_q[:15]), ("第二優先", open_q[15:40]),

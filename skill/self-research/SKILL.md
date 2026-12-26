@@ -99,6 +99,8 @@ If tonight's note answered an existing open question, log it first so the questi
 python3 ~/workspace/custom-skills/self-research/scripts/topic_map.py answered <source-note.md> <tonight-note.md> "<one-line note>"
 ```
 
+Questions that turn out to be non-questions (limitation or conclusion statements), duplicates, stale, or not worth a night are retired instead: add a line `date | source-note | reason | question-prefix` to `~/workspace/agent-notes/retired-questions.log` and rebuild. Deleting the line restores the question. Do not edit old notes just to remove their question sections.
+
 (The `answered` command rebuilds the map itself.) Verify the build output reports no index gaps; if it warns about 未分類 notes, add the missing `_index.md` entries and rebuild.
 
 ### 6. Daily-note pointer
