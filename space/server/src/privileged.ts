@@ -214,7 +214,43 @@ interface RawNote {
 }
 
 function parseNoteMarkdown(fileName: string, raw: string): RawNote {
-  const allLines = raw.split("\n");
+  let allLines = raw.split("\n");
+
+  // YAML frontmatter: the canonical note header since the 2026-12-27
+  // normalization. A leading --- block carrying date/tags keys is
+  // metadata, not body text; a --- block without those keys is a
+  // horizontal rule and stays. Frontmatter wins over legacy
+  // Started:/Tags: header lines, which remain as a fallback.
+  let fmDate: string | null = null;
+  const fmTags: string[] = [];
+  if (allLines[0]?.trim() === "---") {
+    const end = allLines.findIndex((l, i) => i > 0 && l.trim() === "---");
+    if (end > 0) {
+      const fm = allLines.slice(1, end);
+      const hasKeys = fm.some((l) => /^(date|tags):/.test(l));
+      if (hasKeys) {
+        let inTagBlock = false;
+        for (const l of fm) {
+          const dm = l.match(/^date:\s*["']?(\d{4}-\d{2}-\d{2})["']?\s*$/);
+          if (dm && !Number.isNaN(Date.parse(dm[1] ?? ""))) fmDate = dm[1] ?? null;
+          const tm = l.match(/^tags:\s*\[(.*)\]\s*$/);
+          if (tm) {
+            for (const part of (tm[1] ?? "").split(",")) {
+              const v = part.trim().replace(/^["']|["']$/g, "");
+              if (v) fmTags.push(v);
+            }
+          }
+          if (/^tags:\s*$/.test(l)) inTagBlock = true;
+          else if (inTagBlock) {
+            const item = l.match(/^\s*-\s+(.+?)\s*$/);
+            if (item) fmTags.push((item[1] ?? "").replace(/^["']|["']$/g, ""));
+            else inTagBlock = false;
+          }
+        }
+        allLines = allLines.slice(end + 1);
+      }
+    }
+  }
 
   // Provenance banner: the leading blockquote line recording the
   // AIr-Friends import. It is metadata, not body text.
@@ -233,9 +269,9 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
   }
 
   let title: string | null = null;
-  let startedDate: string | null = null;
+  let startedDate: string | null = fmDate;
   let seenH2 = false;
-  const tags: string[] = [];
+  const tags: string[] = [...fmTags];
   const toc: TocItem[] = [];
   const seenAnchors = new Map<string, number>();
   const sections: Section[] = [];
