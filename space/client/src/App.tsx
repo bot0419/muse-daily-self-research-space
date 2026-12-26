@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
@@ -117,10 +117,10 @@ export function App() {
     void queryClient.invalidateQueries({ queryKey: ["note"] });
     void queryClient.invalidateQueries({ queryKey: ["search"] });
   };
-  const openNote = (fileName: string) => {
+  const openNote = useCallback((fileName: string) => {
     setView({ kind: "read", fileName });
     window.scrollTo({ top: 0 });
-  };
+  }, []);
   const goBrowse = (nextCategory: string | null) => {
     setCategory(nextCategory);
     setView({ kind: "browse" });
@@ -591,14 +591,11 @@ function SearchResults({ query, results, loading, onOpenNote, onClear }: {
   );
 }
 
-function Reader({ fileName, onOpenNote, onBack }: {
-  fileName: string;
-  onOpenNote: (fileName: string) => void;
-  onBack: () => void;
+// Kept apart from Reader so that scrolling re-renders only the bar.
+function ReadingProgress({ articleRef, resetKey }: {
+  articleRef: RefObject<HTMLDivElement | null>;
+  resetKey: string;
 }) {
-  const query = useQuery({ queryKey: ["note", fileName], queryFn: () => api.getNote({ fileName }) });
-  const note = query.data?.note ?? null;
-  const articleRef = useRef<HTMLDivElement>(null);
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
@@ -616,7 +613,23 @@ function Reader({ fileName, onOpenNote, onBack }: {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, [note?.fileName]);
+  }, [articleRef, resetKey]);
+
+  return (
+    <div className="fixed inset-x-0 top-0 z-40 h-[2px] bg-transparent" aria-hidden="true">
+      <div className="h-full bg-[var(--accent)]" style={{ width: `${Math.round(progress * 100)}%` }} />
+    </div>
+  );
+}
+
+function Reader({ fileName, onOpenNote, onBack }: {
+  fileName: string;
+  onOpenNote: (fileName: string) => void;
+  onBack: () => void;
+}) {
+  const query = useQuery({ queryKey: ["note", fileName], queryFn: () => api.getNote({ fileName }) });
+  const note = query.data?.note ?? null;
+  const articleRef = useRef<HTMLDivElement>(null);
 
   if (query.isPending) return <p className="py-24 text-center text-[var(--dim)]">正在打開筆記</p>;
   if (query.error || !note) {
@@ -632,9 +645,7 @@ function Reader({ fileName, onOpenNote, onBack }: {
 
   return (
     <div className="mx-auto max-w-[1092px]">
-      <div className="fixed inset-x-0 top-0 z-40 h-[2px] bg-transparent" aria-hidden="true">
-        <div className="h-full bg-[var(--accent)]" style={{ width: `${Math.round(progress * 100)}%` }} />
-      </div>
+      <ReadingProgress articleRef={articleRef} resetKey={note.fileName} />
       <button type="button" onClick={onBack} className="flex items-center gap-1.5 rounded-lg py-1 pr-2 text-sm font-medium text-[var(--dim)] hover:text-[var(--accent)]" aria-label="回到書庫">
         <ArrowLeft size={15} strokeWidth={1.5} aria-hidden="true" />
         回到書庫
