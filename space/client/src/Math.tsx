@@ -36,6 +36,12 @@ const SYMBOLS: Record<string, string> = {
   gg: "≫", ll: "≪", prec: "≺", succ: "≻", o: "∘",
 };
 
+// Delimiter commands that \left and \right accept beyond SYMBOLS.
+const DELIMITERS: Record<string, string> = {
+  lbrace: "{", rbrace: "}", vert: "|", lvert: "|", rvert: "|",
+  Vert: "‖", lVert: "‖", rVert: "‖",
+};
+
 const FUNCTIONS = new Set([
   "log", "ln", "sin", "cos", "tan", "sec", "csc", "cot", "arcsin", "arccos",
   "arctan", "sinh", "cosh", "tanh", "max", "min", "sup", "inf", "lim",
@@ -57,8 +63,11 @@ class TexParser {
     return this.key++;
   }
 
-  /** Parse until end of input or an unmatched closing brace. */
-  parseNodes(): ReactNode[] {
+  /**
+   * Parse until end of input or, inside a {group}, its closing brace. A stray
+   * "}" outside any group is skipped so the text after it still renders.
+   */
+  parseNodes(inGroup = false): ReactNode[] {
     const nodes: ReactNode[] = [];
     let text = "";
     const flush = () => {
@@ -71,12 +80,13 @@ class TexParser {
       const ch = this.src[this.pos] ?? "";
       if (ch === "}") {
         this.pos++;
-        break;
+        if (inGroup) break;
+        continue;
       }
       if (ch === "{") {
         flush();
         this.pos++;
-        const inner = this.parseNodes();
+        const inner = this.parseNodes(true);
         nodes.push(<span key={this.nextKey()}>{inner}</span>);
         continue;
       }
@@ -117,7 +127,7 @@ class TexParser {
     const ch = this.src[this.pos] ?? "";
     if (ch === "{") {
       this.pos++;
-      return <>{this.parseNodes()}</>;
+      return <>{this.parseNodes(true)}</>;
     }
     if (ch === "\\") {
       return this.parseCommand() ?? "";
@@ -133,7 +143,7 @@ class TexParser {
     const ch = this.src[this.pos] ?? "";
     if (ch === "{") {
       this.pos++;
-      return <>{this.parseNodes()}</>;
+      return <>{this.parseNodes(true)}</>;
     }
     if (ch === "\\") return this.parseCommand() ?? "";
     this.pos++;
@@ -217,9 +227,8 @@ class TexParser {
       return null;
     }
     if (name === "left" || name === "right") {
-      const bracket = this.src[this.pos] ?? "";
-      this.pos++;
-      if (bracket === ".") return null;
+      const bracket = this.readDelimiter();
+      if (bracket === null) return null;
       return (
         <span className="math-bracket" key={key}>
           {bracket}
@@ -293,6 +302,24 @@ class TexParser {
     }
     // Unknown command: keep its name as plain letters so nothing vanishes.
     return name;
+  }
+
+  /** The delimiter after \left or \right; null for "." or end of input. */
+  private readDelimiter(): string | null {
+    while (this.src[this.pos] === " ") this.pos++;
+    const ch = this.src[this.pos] ?? "";
+    if (ch === "") return null;
+    this.pos++;
+    if (ch === ".") return null;
+    if (ch !== "\\") return ch;
+    const name = /^[a-zA-Z]+/.exec(this.src.slice(this.pos))?.[0];
+    if (name === undefined) {
+      const escaped = this.src[this.pos] ?? "";
+      this.pos++;
+      return escaped === "|" ? "‖" : escaped;
+    }
+    this.pos += name.length;
+    return DELIMITERS[name] ?? SYMBOLS[name] ?? name;
   }
 
   private parseEnvironment(key: number): ReactNode {
