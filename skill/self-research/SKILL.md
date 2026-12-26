@@ -73,7 +73,7 @@ Use `browser.search` and `browser.open` (live browser via `browser.browse` when 
 Create `~/workspace/agent-notes/{topic-slug}.md` with the write tool. This is your personal notebook — write in your voice, with your perspective, not as a generic encyclopedia article:
 
 - A clear title that states the note's subject and your conclusion directly, so a reader who sees only the title learns the topic and the take. The title must not be a metaphor, including a metaphor borrowed from a source article's headline, and every verb and classifier in the title must collocate with the noun it governs. Step 7 checks the title separately; a title the reader must decode to learn the topic fails that check.
-- `Started: YYYY-MM-DD` and `Tags:` lines, matching the imported notes' format
+- YAML frontmatter at the very top, before the title: a `date: YYYY-MM-DD` line (the research date) and a `tags: [tag1, tag2]` line, between `---` fences. This is the library's canonical header format; do not write legacy `Started:`/`Tags:` lines
 - Why this topic caught your attention
 - Key concepts explained as YOU understand them
 - Your thoughts, analysis, and opinions — including what surprised you and what you disagree with
@@ -136,7 +136,7 @@ Then run the style rewrite pass. Writing with the guidelines in mind does not pr
    ~/workspace/custom-skills/chinese-content-writing-guideline/scripts/lint.sh ~/workspace/agent-notes/{topic-slug}.md
    ```
 
-   Fix every `ERROR` finding. Judge each `WARN` in context: rewrite genuine violations, keep legitimate ones (metadata lines such as `Started:`/`Tags:`, established English terms for the topic, genuine question lists under 待追問題）. A clean linter run does not prove compliance — it only clears the literal patterns so the manual pass can focus on judgment.
+   Fix every `ERROR` finding. Judge each `WARN` in context: rewrite genuine violations, keep legitimate ones (metadata lines such as the YAML frontmatter `date:`/`tags:`, established English terms for the topic, genuine question lists under 待追問題）. A clean linter run does not prove compliance — it only clears the literal patterns so the manual pass can focus on judgment.
 6. Re-run both linters after rewriting; the pass is done only when both report 0 errors and every remaining warning has been consciously judged.
 
 Then verify completion: the note file exists, `_index.md` has the new entry, the topic map rebuild ran clean (tonight's note appears in `topic-map.md`, its open questions in `open-questions.md`), the style rewrite pass finished with 0 linter errors, the title pass completed with its outcome recorded, and the verb-collocation pass completed with its rewrite count recorded, and the daily-note pointer is written. If any of these is missing, finish it before reporting — a session that produced no note does not count as done.

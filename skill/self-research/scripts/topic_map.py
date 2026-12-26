@@ -97,11 +97,24 @@ def parse_note(name):
     text = (NOTES_DIR / name).read_text(encoding="utf-8", errors="ignore")
     title_m = re.search(r"^# (.+)$", text, re.M)
     title = title_m.group(1).strip() if title_m else name[:-3]
+    # YAML frontmatter (date/tags) is the canonical header since the
+    # 2026-12-27 normalization; legacy Started/研究日期 and Tags/標籤
+    # lines remain as a fallback for unconverted notes.
+    fm_date, fm_tags = "", []
+    fm_m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    if fm_m:
+        dm = re.search(r"^date:\s*(\d{4}-\d{2}-\d{2})", fm_m.group(1), re.M)
+        if dm:
+            fm_date = dm.group(1)
+        tm = re.search(r"^tags:\s*\[(.*)\]\s*$", fm_m.group(1), re.M)
+        if tm:
+            fm_tags = [t.strip().strip("\"'") for t in tm.group(1).split(",") if t.strip()]
     date_m = re.search(r"(?:研究日期|Started|閱讀日期|日期)[：:]\s*(\d{4}-\d{2}-\d{2})", text)
-    tags = []
-    tag_m = re.search(r"(?:標籤|Tags)[：:]\s*(.+)$", text, re.M)
-    if tag_m:
-        tags = [t.strip().lstrip("#") for t in re.split(r"[#、，,\s]+", tag_m.group(1)) if t.strip()]
+    tags = fm_tags
+    if not tags:
+        tag_m = re.search(r"(?:標籤|Tags)[：:]\s*(.+)$", text, re.M)
+        if tag_m:
+            tags = [t.strip().lstrip("#") for t in re.split(r"[#、，,\s]+", tag_m.group(1)) if t.strip()]
     first_para = ""
     for para in re.split(r"\n\s*\n", text):
         p = para.strip()
@@ -109,7 +122,7 @@ def parse_note(name):
             first_para = re.sub(r"\s+", " ", p)[:160]
             break
     return {"file": name, "title": title,
-            "date": date_m.group(1) if date_m else "",
+            "date": fm_date or (date_m.group(1) if date_m else ""),
             "tags": tags, "first_para": first_para, "text": text}
 
 
