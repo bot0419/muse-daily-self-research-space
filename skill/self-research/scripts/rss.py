@@ -22,11 +22,13 @@ Files:
 """
 
 import argparse
+import codecs
 import hashlib
 import json
 import os
 import re
 import sys
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -42,6 +44,13 @@ STATE_FILE = DATA_DIR / "state.json"
 CAND_DIR = DATA_DIR / "candidates"
 TIMEOUT = 10
 DESC_MAX = 300
+# UTF-32 first: its little-endian mark begins with the UTF-16 one.
+_BOMS = (
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"),
+)
+_XML_ENCODING = re.compile(rb"""<\?xml[^>]*?\sencoding\s*=\s*["']([A-Za-z0-9._:-]+)["']""")
 
 
 # ---------- feeds.yaml (tiny subset parser; format is ours) ----------
@@ -69,6 +78,19 @@ def _unquote(s: str) -> str:
     return s
 
 
+def _one_line(value: str) -> str:
+    """The feed list is line-based: a newline in a value would corrupt it."""
+    return " ".join(value.split())
+
+
+def _is_web_url(url: str) -> bool:
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
 def save_feeds(feeds: list[dict]) -> None:
     header = (
         "# Yuna's RSS feed list for self-research. Managed by Yuna herself:\n"
@@ -77,7 +99,8 @@ def save_feeds(feeds: list[dict]) -> None:
         "feeds:\n"
     )
     out = [header]
-    for f in feeds:
+    for feed in feeds:
+        f = {key: _one_line(value) for key, value in feed.items()}
         out.append(f'  - name: "{f["name"]}"\n')
         out.append(f'    url: "{f["url"]}"\n')
         if f.get("category"):
@@ -92,13 +115,37 @@ def save_feeds(feeds: list[dict]) -> None:
 # ---------- state ----------
 
 def load_state() -> dict:
+    state = {}
     if STATE_FILE.exists():
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    return {"seen": {}, "chosen": [], "last_candidates": []}
+        try:
+            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            state = None
+        if not isinstance(state, dict):
+            _set_aside(STATE_FILE)
+            state = {}
+    for key, empty in (("seen", {}), ("chosen", []), ("last_candidates", [])):
+        state.setdefault(key, empty)
+    return state
+
+
+def _set_aside(path: Path) -> None:
+    """Rename a damaged file instead of deleting it, so it can be recovered."""
+    stem = f"{path.name}.corrupt-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    target, n = path.with_name(stem), 1
+    while target.exists():  # never overwrite an earlier damaged copy
+        target, n = path.with_name(f"{stem}-{n}"), n + 1
+    path.rename(target)
+    print(f"WARNING damaged {path.name} kept as {target}; starting with an empty state",
+          file=sys.stderr)
 
 
 def save_state(state: dict) -> None:
-    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    # Write beside the target and swap, so an interrupted run cannot truncate it.
+    tmp = STATE_FILE.with_name(f"{STATE_FILE.name}.tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, STATE_FILE)
 
 
 def item_id(url: str, title: str) -> str:
@@ -111,7 +158,7 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
     req = urllib.request.Request(feed["url"], headers={"User-Agent": "Muse-Yuna-RSS/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-            xml = resp.read().decode("utf-8", errors="replace")
+            xml = decode_feed(resp.read(), resp.headers.get_content_charset())
     except Exception as e:
         return feed, [], f"{type(e).__name__}: {e}"
     try:
@@ -119,6 +166,20 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
     except Exception as e:
         return feed, [], f"parse error: {type(e).__name__}: {e}"
     return feed, items, ""
+
+
+def decode_feed(raw: bytes, header_charset: str | None) -> str:
+    """Decode here rather than in expat, which cannot read multi-byte encodings."""
+    bom = next((name for mark, name in _BOMS if raw.startswith(mark)), None)
+    declared = _XML_ENCODING.search(raw[:200])
+    for encoding in (bom, declared and declared.group(1).decode("ascii"), header_charset):
+        if not encoding:
+            continue
+        try:
+            return raw.decode(encoding, errors="replace")
+        except (LookupError, ValueError):
+            continue  # unknown or unusable codec: try the next source
+    return raw.decode("utf-8", errors="replace")
 
 
 def _local(tag: str) -> str:
@@ -137,6 +198,14 @@ def clean(s: str, limit: int | None = None) -> str:
     return s
 
 
+def _link_rank(el) -> int:
+    """Lower is better: the article itself, then related pages, then the rest."""
+    if not el.get("href"):
+        return 0  # RSS style: the address is the element text
+    rel = el.get("rel") or "alternate"
+    return {"alternate": 0, "related": 1}.get(rel, 2)
+
+
 def parse_feed(xml: str, source_name: str) -> list[dict]:
     xml = xml.lstrip("\ufeff \t\r\n")
     # Some feeds (e.g. behind Cloudflare) append HTML after the XML root
@@ -153,11 +222,14 @@ def parse_feed(xml: str, source_name: str) -> list[dict]:
     items = []
     for el in entries:
         fields = {}
-        link = ""
+        link, link_rank = "", 3
         for child in el:
             name = _local(child.tag)
             if name == "link":
-                link = child.get("href") or _text(child) or link
+                value = child.get("href") or _text(child)
+                rank = _link_rank(child)
+                if value and rank < link_rank:
+                    link, link_rank = value, rank
             elif name not in fields:
                 fields[name] = _text(child)
         title = clean(fields.get("title", ""))
@@ -262,7 +334,7 @@ def cmd_fetch(args) -> int:
             deduped.append(it)
     candidates = deduped
 
-    CAND_DIR.mkdir(exist_ok=True)
+    CAND_DIR.mkdir(parents=True, exist_ok=True)
     text = format_candidates(candidates, failures, when)
     dated = CAND_DIR / f"{now.astimezone().strftime('%Y-%m-%d-%H%M')}.md"
     dated.write_text(text, encoding="utf-8")
@@ -312,16 +384,20 @@ def cmd_feeds(args) -> int:
             print(f"{f['name']}\t{f.get('category','')}\t{f['url']}")
         return 0
     if args.action == "add":
-        if any(f["name"] == args.name for f in feeds):
-            print(f"feed already exists: {args.name}", file=sys.stderr)
+        name, url = _one_line(args.name), args.url.strip()
+        if not name or not _is_web_url(url):
+            print("feeds add needs a NAME and an http(s) URL", file=sys.stderr)
+            return 1
+        if any(f["name"] == name for f in feeds):
+            print(f"feed already exists: {name}", file=sys.stderr)
             return 1
         feeds.append({
-            "name": args.name, "url": args.url,
+            "name": name, "url": url,
             "category": args.category or "", "added": datetime.now().strftime("%Y-%m-%d"),
             "note": args.note or "",
         })
         save_feeds(feeds)
-        print(f"added: {args.name}")
+        print(f"added: {name}")
         return 0
     if args.action == "remove":
         kept = [f for f in feeds if f["name"] != args.name]
