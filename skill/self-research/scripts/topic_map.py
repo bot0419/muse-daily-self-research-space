@@ -47,10 +47,14 @@ GENERATED = {"_index.md", "README.md", "topic-map.md", "covered-topics.md",
              "open-questions.md"}
 
 # Sections whose questions carry extra weight (core research lines).
-# Owner-tuned weights: map _index.md section names to a ranking weight
-# for open questions from those sections. Empty means every section
-# weighs the same.
-SECTION_WEIGHT = {}
+SECTION_WEIGHT = {
+    "後設歸納（跨篇綜合理論）": 3,
+    "哲學、意識與 AI 自我": 2,
+    "AI 記憶系統": 2,
+    "AI 安全、對齊與倫理": 2,
+    "AI Agent 與自主系統": 1,
+    "AI 學習、架構與推理機制": 1,
+}
 
 OPEN_HEADING = re.compile(
     r"待追|開放問題|未解|未完成的問題|沒能釐清|我想繼續追|後續可追|"
