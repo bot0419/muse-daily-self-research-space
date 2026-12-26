@@ -27,8 +27,8 @@ blocks research: if the map is missing or stale it says so plainly.
 Answered questions are logged in ~/workspace/agent-notes/answered-questions.log
 (one line per answer: date | source-note | answered-by | note) and moved to
 the 已回答 section of open-questions.md on the next build. With --question the
-line ends in " | q=PREFIX" and closes only the questions of that note starting
-with PREFIX; a line without it closes every question of the note.
+selector must match one open question. New lines end in " | exact=QUESTION".
+Older " | q=PREFIX" lines match by prefix; unscoped lines close the whole note.
 """
 
 import json
@@ -166,21 +166,25 @@ def load_answered():
     answered = {}
     if ANSWERED_LOG.exists():
         for line in ANSWERED_LOG.read_text(encoding="utf-8").splitlines():
-            # The question prefix comes off first: it may itself contain "|".
-            head, _, prefix = line.partition(" | q=")
+            head, exact, question = line.partition(" | exact=")
+            if not exact:
+                head, _, question = line.partition(" | q=")
             parts = [p.strip() for p in head.split("|", 3)]
             if len(parts) >= 3 and parts[1]:
                 answered.setdefault(parts[1], []).append(
                     {"date": parts[0], "by": parts[2],
                      "note": parts[3] if len(parts) > 3 else "",
-                     "question": prefix.strip()})
+                     "question": question.strip(), "exact": bool(exact)})
     return answered
 
 
 def answer_for(q, answered):
     """The first log entry answering question q, or None while it is open."""
-    return next((a for a in answered.get(q["source"], [])
-                 if not a["question"] or q["question"].startswith(a["question"])), None)
+    for answer in answered.get(q["source"], []):
+        text = answer["question"]
+        if q["question"] == text or (not answer["exact"] and q["question"].startswith(text)):
+            return answer
+    return None
 
 
 def load_retired():
@@ -484,12 +488,16 @@ def cmd_answered(source, by, note, question=None):
     line = f"{date.today().isoformat()} | {source} | {by} | {note}"
     if question is not None:
         question = " ".join(question.splitlines()).strip()
-        if not any(q.startswith(question) for q in open_q):
-            print(f"no open question of {source} starts with: {question}", file=sys.stderr)
+        matches = [q for q in open_q if q.startswith(question)]
+        if len(matches) != 1:
+            print(f"expected one open question of {source} starting with {question!r}, "
+                  f"found {len(matches)}", file=sys.stderr)
             for q in open_q:
                 print(f"  {q}", file=sys.stderr)
             return 1
-        line += f" | q={question}"
+        # Keep the full matched text, so later questions sharing the short
+        # selector do not inherit this answer when the map is rebuilt.
+        line += f" | exact={matches[0]}"
     elif len(open_q) > 1:
         print(f"WARNING closing all {len(open_q)} open questions of {source} "
               "(use --question PREFIX to close only one):")

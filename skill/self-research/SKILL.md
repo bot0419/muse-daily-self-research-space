@@ -99,7 +99,7 @@ If tonight's note answered an existing open question, log it first so the questi
 python3 ~/workspace/custom-skills/self-research/scripts/topic_map.py answered <source-note.md> <tonight-note.md> "<one-line note>"
 ```
 
-When the source note has several open questions, pass `--question "<start of the question text>"` so that only that one closes; without it, every open question of that note is marked answered.
+When the source note has several open questions, pass `--question "<start of the question text>"` to close one. The prefix must identify a single open question. Without this option, every open question of that note is marked answered.
 
 Questions that turn out to be non-questions (limitation or conclusion statements), duplicates, stale, or not worth a night are retired instead: add a line `date | source-note | reason | question-prefix` to `~/workspace/agent-notes/retired-questions.log` and rebuild. Deleting the line restores the question. Do not edit old notes just to remove their question sections.
 

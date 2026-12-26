@@ -144,6 +144,30 @@ class TopicMapTest(unittest.TestCase):
         self.assertIn("How should an agent forget", err)
         self.assertFalse((self.notes / "answered-questions.log").exists())
 
+    def test_question_selector_must_identify_one_question(self):
+        path = self.notes / "a.md"
+        path.write_text(NOTE_A + "- Which benchmark measures latency?\n", encoding="utf-8")
+        code, _, err = self.run_main("answered", "a.md", "b.md", "--question", "Which benchmark")
+        self.assertEqual(code, 1)
+        self.assertIn("found 2", err)
+        self.assertFalse((self.notes / "answered-questions.log").exists())
+        code, _, _ = self.run_main("answered", "a.md", "b.md", "--question", "Which benchmark measures r")
+        self.assertEqual(code, 0)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write("- Which benchmark measures reliability?\n")
+            fh.write("- Which benchmark measures recall fairly? Why?\n")
+        self.run_cmd(topic_map.cmd_build)
+        self.assertIn("Which benchmark measures reliability?", self.open_questions())
+        self.assertIn("Which benchmark measures recall fairly? Why?", self.open_questions())
+        self.assertNotIn("Which benchmark measures recall fairly?", self.open_questions())
+
+    def test_existing_question_prefix_logs_still_work(self):
+        (self.notes / "answered-questions.log").write_text(
+            "2026-01-03 | a.md | b.md | done | q=Which benchmark\n", encoding="utf-8")
+        self.run_cmd(topic_map.cmd_build)
+        self.assertNotIn("Which benchmark measures recall fairly?", self.open_questions())
+        self.assertIn("How should an agent forget stale memories?", self.open_questions())
+
     def test_missing_arguments_print_usage(self):
         for argv in (["a.md"], [], ["a.md", "b.md", "--question"], ["a.md", "--question", "x"]):
             with self.subTest(argv=argv):
