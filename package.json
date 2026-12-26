@@ -1,0 +1,25 @@
+{
+  "name": "muse-daily-self-research-space-dev",
+  "private": true,
+  "type": "module",
+  "description": "Development-only test harness. The Space itself is built by Muse from space/.",
+  "scripts": {
+    "test": "bun test tests && python3 -m unittest discover -s tests/python",
+    "typecheck": "tsc --noEmit -p tests/tsconfig.json"
+  },
+  "devDependencies": {
+    "@hatch/space-sdk": "file:./tests/stubs/space-sdk",
+    "@tanstack/react-query": "5.100.10",
+    "@types/bun": "1.4.2",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "happy-dom": "20.0.0",
+    "lucide-react": "0.525.0",
+    "react": "19.2.5",
+    "react-dom": "19.2.5",
+    "react-markdown": "8.0.7",
+    "remark-gfm": "3.0.1",
+    "typescript": "5.6.3",
+    "zod": "4.4.3"
+  }
+}

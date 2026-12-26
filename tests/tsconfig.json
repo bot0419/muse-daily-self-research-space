@@ -1,0 +1,14 @@
+{
+  "extends": "../space/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"],
+    "jsx": "react-jsx",
+    "types": ["bun-types", "react", "react-dom"],
+    "incremental": false,
+    "tsBuildInfoFile": null,
+    "paths": {
+      "@space/privileged": ["../space/server/src/privileged"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "../space/client/src/globals.d.ts"]
+}
