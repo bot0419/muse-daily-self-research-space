@@ -101,6 +101,30 @@ class SubsetFontsTest(unittest.TestCase):
             self.assertIn(name, result.stderr)
         self.assertTrue((self.out / "old.woff2").exists())
 
+    def test_late_compression_error_preserves_the_previous_build(self):
+        self.add_licenses()
+        for name in DECODED:
+            (self.src / name).write_bytes(b"font")
+        module = self.space / "client/src/fontData.ts"
+        module.write_bytes(b"previous module")
+        chunk = self.out / "iansui-400.woff2"
+        chunk.write_bytes(b"previous chunk")
+        stub = self.stub / "fontTools/ttLib/__init__.py"
+        with stub.open("a", encoding="utf-8") as fh:
+            fh.write("""
+    def save(self, path):
+        if "noto-sans" in path:
+            raise ImportError("missing Brotli")
+        with open(path, "wb") as output:
+            output.write(b"replacement")
+""")
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing Brotli", result.stderr)
+        self.assertEqual(chunk.read_bytes(), b"previous chunk")
+        self.assertEqual(module.read_bytes(), b"previous module")
+        self.assertTrue((self.out / "old.woff2").exists())
+
     def test_either_file_name_form_works_without_source_licenses(self):
         self.add_licenses()
         for names in (ENCODED, DECODED):
