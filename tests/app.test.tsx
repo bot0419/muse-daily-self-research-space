@@ -75,6 +75,21 @@ async function click(host: HTMLElement, label: string) {
 
 const main = (host: HTMLElement) => host.querySelector("main")!.textContent;
 
+test("the featured section and article have independent targets for duplicate headings", async () => {
+  const host = await renderApp({
+    ...INDEXED,
+    "a.md": "# 筆記一\n\n### 重複\n\n## 一句話\n\n## 一句話\n\n摘要\n\n### 重複\n\n## 一句話\n\n保留正文\n\n### 重複\n",
+  });
+  await click(host, "甲類");
+  await click(host, "筆記一");
+  const targets = Array.from(host.querySelectorAll("section[id], .note-body [id]"));
+  expect(targets.map((el) => el.id)).toEqual(["一句話", "featured:重複", "重複-2", "一句話-2", "一句話-3", "重複-3"]);
+  expect(host.querySelector("article")?.textContent).toContain("保留正文");
+  const buttons = host.querySelectorAll<HTMLButtonElement>("details li button");
+  await act(async () => buttons[5]!.click());
+  expect(document.activeElement === targets[5]).toBe(true);
+});
+
 test("choosing a category leaves the search", async () => {
   const host = await renderApp(INDEXED);
   await search(host, "內文");

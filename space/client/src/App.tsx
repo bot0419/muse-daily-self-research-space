@@ -699,16 +699,16 @@ function Reader({ fileName, onOpenNote, onBack }: {
           )}
 
           {note.featured && (
-            <section id={note.toc.find((t) => t.text === note.featuredHeading)?.anchor ?? undefined} className="mt-8 border-y border-[var(--border-strong)] py-6" style={{ scrollMarginTop: 84 }}>
+            <section id={note.toc[0]?.anchor} tabIndex={-1} className="mt-8 border-y border-[var(--border-strong)] py-6" style={{ scrollMarginTop: 84 }}>
               <p className="font-mono-num text-xs text-[var(--tan)]">{note.featuredHeading ?? "一句話"}</p>
               <div className="mt-2 text-[21px] leading-[1.85]">
-                <NoteMarkdown markdown={note.featured} onOpenNote={onOpenNote} />
+                <NoteMarkdown markdown={note.featured} toc={note.toc} section="featured" onOpenNote={onOpenNote} />
               </div>
             </section>
           )}
 
           <article className="mt-8">
-            <NoteMarkdown markdown={note.body} onOpenNote={onOpenNote} />
+            <NoteMarkdown markdown={note.body} toc={note.toc} section={note.featured ? "body" : "whole"} onOpenNote={onOpenNote} />
           </article>
 
           <div className="xl:hidden">
@@ -765,7 +765,9 @@ function Reader({ fileName, onOpenNote, onBack }: {
 
 function TocList({ note }: { note: FullNote }) {
   const scrollTo = (anchor: string) => {
-    document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const target = document.getElementById(anchor);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return (
     <ul className="mt-3 space-y-0.5">

@@ -164,50 +164,70 @@ const LIMITS = {
 const TRUNCATION_NOTICE =
   "（這份內容超過閱讀器的長度上限，後面的部分沒有顯示，全文請看原始檔案。）";
 
+// Contract limits count UTF-16 units. Do not leave half a character at a cut.
+function clip(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const last = text.charCodeAt(limit - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit);
+}
+
+function nextFence(line: string, open: string): string {
+  const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+  if (!marker) return open;
+  if (!open) return marker;
+  return marker.startsWith(open) && line.trim() === marker ? "" : open;
+}
+
 // Cut over-long Markdown at a line boundary, close a fence the cut left open,
 // and say so in a paragraph of its own. The result fits within `limit`.
 function clampMarkdown(text: string, limit: number): string {
   if (text.length <= limit) return text;
-  const room = limit - TRUNCATION_NOTICE.length - 2 - 4; // "\n\n" and "\n```"
-  const newline = text.lastIndexOf("\n", room);
-  const cut = text.slice(0, newline > 0 ? newline : room);
+  const room = limit - TRUNCATION_NOTICE.length - 2;
+  let end = text.lastIndexOf("\n", room);
+  if (end <= 0) end = room;
   let openFence = "";
-  for (const line of cut.split("\n")) {
-    const marker = line.match(/^\s*(```|~~~)/)?.[1];
-    if (marker) openFence = openFence ? "" : marker;
+  for (let start = 0; start < end;) {
+    const newline = text.indexOf("\n", start);
+    const stop = newline < 0 ? end : Math.min(newline, end);
+    const line = text.slice(start, stop);
+    const next = nextFence(line, openFence);
+    if (next && stop + 1 + next.length > room) {
+      end = Math.max(0, start - 1);
+      break;
+    }
+    openFence = next;
+    start = stop + 1;
   }
+  const cut = clip(text, end);
   return `${cut}${openFence ? `\n${openFence}` : ""}\n\n${TRUNCATION_NOTICE}`;
 }
 
 // charCount and readingMinutes are computed by the caller from the full body.
-function clampNote(note: LibraryResult["notes"][number]): LibraryResult["notes"][number] {
-  const refs = (list: string[]) => list.slice(0, LIMITS.refs).map((r) => r.slice(0, LIMITS.ref));
+function clampNote(note: Omit<LibraryResult["notes"][number], "toc">): LibraryResult["notes"][number] {
+  const refs = (list: string[]) => list.slice(0, LIMITS.refs).map((r) => clip(r, LIMITS.ref));
+  const body = clampMarkdown(note.body, LIMITS.body);
+  const featured = note.featured === null ? null : clampMarkdown(note.featured, LIMITS.featured);
   return {
     ...note,
-    title: note.title.slice(0, LIMITS.title),
-    category: note.category?.slice(0, LIMITS.category) ?? null,
-    indexLine: note.indexLine?.slice(0, LIMITS.indexLine) ?? null,
-    tags: note.tags.slice(0, LIMITS.tags).map((t) => t.slice(0, LIMITS.tag)),
-    excerpt: note.excerpt.slice(0, LIMITS.excerpt),
-    featured: note.featured === null ? null : clampMarkdown(note.featured, LIMITS.featured),
-    featuredHeading: note.featuredHeading?.slice(0, LIMITS.featuredHeading) ?? null,
-    provenance: note.provenance?.slice(0, LIMITS.provenance) ?? null,
-    toc: note.toc.slice(0, LIMITS.toc).map((item) => ({
-      level: item.level,
-      text: item.text.slice(0, LIMITS.tocText),
-      anchor: item.anchor,
-    })),
+    title: clip(note.title, LIMITS.title),
+    indexLine: note.indexLine === null ? null : clip(note.indexLine, LIMITS.indexLine),
+    tags: note.tags.slice(0, LIMITS.tags).map((t) => clip(t, LIMITS.tag)),
+    excerpt: clip(note.excerpt, LIMITS.excerpt),
+    featured,
+    featuredHeading: note.featuredHeading === null ? null : clip(note.featuredHeading, LIMITS.featuredHeading),
+    provenance: note.provenance === null ? null : clip(note.provenance, LIMITS.provenance),
+    toc: makeToc(featured, note.featuredHeading, body),
     sources: note.sources
       // A cut URL points somewhere else, so an over-long one is dropped.
       .filter((s) => s.url.length <= LIMITS.sourceUrl)
       .slice(0, LIMITS.sources)
-      .map((s) => ({ label: s.label.slice(0, LIMITS.sourceLabel), url: s.url })),
+      .map((s) => ({ label: clip(s.label, LIMITS.sourceLabel), url: s.url })),
     openQuestions: note.openQuestions
       .slice(0, LIMITS.openQuestions)
-      .map((q) => q.slice(0, LIMITS.openQuestion)),
+      .map((q) => clip(q, LIMITS.openQuestion)),
     outgoing: refs(note.outgoing),
     incoming: refs(note.incoming),
-    body: clampMarkdown(note.body, LIMITS.body),
+    body,
   };
 }
 
@@ -222,10 +242,43 @@ function slugify(text: string, seen: Map<string, number>): string {
     .toLowerCase();
   let base = plain.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
   if (!base) base = "section";
-  base = base.slice(0, LIMITS.slug);
-  const n = seen.get(base) ?? 0;
-  seen.set(base, n + 1);
-  return n === 0 ? base : `${base}-${n + 1}`;
+  base = clip(base, LIMITS.slug);
+  let n = seen.get(base) ?? 0;
+  let id = base;
+  while (seen.has(id)) id = `${base}-${++n}`;
+  seen.set(base, n || 1);
+  seen.set(id, 1);
+  return id;
+}
+
+// Allocate ids once, in display order, after removing truncated sections.
+function makeToc(featured: string | null, heading: string | null, body: string): TocItem[] {
+  const toc: TocItem[] = [];
+  const seen = new Map([["footnote-label", 1]]);
+  const scan = (markdown: string, prefix: string) => {
+    let fence = "";
+    for (const line of markdown.split("\n")) {
+      if (toc.length >= LIMITS.toc) break;
+      fence = nextFence(line, fence);
+      if (fence) continue;
+      const match = /^(#{2,4})[ \t]+(.+?)\s*$/.exec(line);
+      if (match && match[2]?.trim()) {
+        toc.push({
+          level: match[1]!.length,
+          text: clip(match[2], LIMITS.tocText),
+          anchor: prefix + slugify(match[2], seen),
+        });
+      }
+    }
+  };
+  if (featured && heading) {
+    toc.push({ level: 2, text: clip(heading, LIMITS.tocText), anchor: slugify(heading, seen) });
+    // A body may itself start with an h3. Mark the lifted section's children
+    // with a prefix that a normal slug cannot contain.
+    scan(featured, "featured:");
+  }
+  scan(body, "");
+  return toc;
 }
 
 function plainText(md: string): string {
@@ -269,6 +322,7 @@ function stripEnumPrefix(heading: string): string {
 }
 
 interface Section {
+  start: number;
   heading: string;
   lines: string[];
 }
@@ -278,7 +332,6 @@ interface RawNote {
   title: string;
   startedDate: string | null;
   tags: string[];
-  toc: TocItem[];
   sources: SourceLink[];
   openQuestions: string[];
   featured: string | null;
@@ -348,11 +401,9 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
   let startedDate: string | null = fmDate;
   let seenH2 = false;
   const tags: string[] = [...fmTags];
-  const toc: TocItem[] = [];
-  const seenAnchors = new Map<string, number>();
   const sections: Section[] = [];
   let currentSection: Section | null = null;
-  let inFence = false;
+  let inFence = "";
 
   // Lines that are presented structurally by the reader (page title,
   // date/tag chips, the featured box) are dropped from the rendered body so
@@ -360,7 +411,7 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
   const dropFromBody = new Set<number>();
 
   lines.forEach((line, idx) => {
-    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    inFence = nextFence(line, inFence);
     if (inFence) {
       if (currentSection) currentSection.lines.push(line);
       return;
@@ -398,33 +449,22 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
       dropFromBody.add(idx);
       return;
     }
-    const h = line.match(/^(#{2,4})\s+(.+?)\s*$/);
-    if (h) {
-      const level = (h[1] ?? "").length;
-      const text = h[2] ?? "";
-      toc.push({ level, text, anchor: slugify(text, seenAnchors) });
-      if (level === 2) {
-        seenH2 = true;
-        currentSection = { heading: text, lines: [] };
-        sections.push(currentSection);
-        return;
-      }
+    const h = line.match(/^##[ \t]+(.+?)\s*$/);
+    if (h?.[1]?.trim()) {
+      seenH2 = true;
+      currentSection = { start: idx, heading: h[1], lines: [] };
+      sections.push(currentSection);
+      return;
     }
     if (currentSection) currentSection.lines.push(line);
   });
 
   // The featured 一句話 section (when the note has one) is lifted out of the
   // body and shown as the note's featured quote; its text stays verbatim.
-  let featured: string | null = null;
-  let featuredHeading: string | null = null;
-  const featSection = sections.find((s) => s.heading.includes("一句話"));
-  if (featSection) {
-    const text = featSection.lines.join("\n").trim();
-    if (text) {
-      featured = text;
-      featuredHeading = featSection.heading;
-    }
-  }
+  const featIndex = sections.findIndex((s) => s.heading.includes("一句話") && s.lines.some((line) => line.trim()));
+  const featSection = sections[featIndex];
+  const featured = featSection?.lines.join("\n").trim() ?? null;
+  const featuredHeading = featSection?.heading ?? null;
 
   // Sources: every link inside the reference section, in file order.
   const sources: SourceLink[] = [];
@@ -483,16 +523,10 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
   // Body: original lines minus banner, title, Started/Tags lines and the
   // featured section's lines, with runs of blank lines collapsed.
   const bodyLines: string[] = [];
-  let inFeatured = false;
-  let fence = false;
+  const featuredEnd = sections[featIndex + 1]?.start ?? lines.length;
   lines.forEach((line, idx) => {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    if (!fence) {
-      const h2 = line.match(/^##\s+(.+?)\s*$/);
-      if (h2) inFeatured = featSection !== undefined && h2[1] === featSection.heading;
-    }
     if (dropFromBody.has(idx)) return;
-    if (inFeatured) return;
+    if (featSection && idx >= featSection.start && idx < featuredEnd) return;
     bodyLines.push(line);
   });
   const body = bodyLines
@@ -510,7 +544,14 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
   const outRe = /\]\(([^)\s]+?\.md)(?:#[^)]*)?\)/g;
   let om: RegExpExecArray | null;
   while ((om = outRe.exec(body)) !== null) {
-    const target = (om[1] ?? "").split("/").pop() ?? "";
+    const path = om[1] ?? "";
+    if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(path) && !/^sandbox:\/\/workspace\/agent-notes\/[^/]+$/.test(path)) continue;
+    let target: string;
+    try {
+      target = decodeURIComponent(path.split("/").pop() ?? "");
+    } catch {
+      continue;
+    }
     if (target && target !== fileName && !seenOut.has(target)) {
       seenOut.add(target);
       outgoing.push(target);
@@ -522,7 +563,6 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
     title: title ?? fileName.replace(/\.md$/, ""),
     startedDate,
     tags,
-    toc,
     sources,
     openQuestions,
     featured,
@@ -536,17 +576,15 @@ function parseNoteMarkdown(fileName: string, raw: string): RawNote {
 
 function makeExcerpt(body: string): string {
   const lines = body.split("\n");
-  let inFence = false;
+  let inFence = "";
   let firstQuote = "";
   let paragraph: string[] = [];
   const finish = (text: string): string =>
-    text.length > 200 ? `${text.slice(0, 200)}…` : text;
+    text.length > 200 ? `${clip(text, 200)}…` : text;
   for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
+    const previous = inFence;
+    inFence = nextFence(line, inFence);
+    if (previous || inFence) continue;
     const t = line.trim();
     if (t === "") {
       if (paragraph.length > 0) return finish(plainText(paragraph.join(" ")));
@@ -577,7 +615,7 @@ function parseIndex(text: string): { name: string; entries: { fileName: string; 
   for (const rawLine of text.split("\n")) {
     const h = rawLine.match(/^##\s+(.+?)\s*$/);
     if (h) {
-      current = { name: (h[1] ?? "").slice(0, LIMITS.category), entries: [] };
+      current = { name: clip(h[1] ?? "", LIMITS.category), entries: [] };
       categories.push(current);
       continue;
     }
@@ -640,7 +678,6 @@ async function parseLibrary(): Promise<LibraryResult> {
       featured: note.featured,
       featuredHeading: note.featuredHeading,
       provenance: note.provenance,
-      toc: note.toc,
       sources: note.sources,
       openQuestions: note.openQuestions,
       outgoing: note.outgoing,
@@ -669,7 +706,6 @@ async function parseLibrary(): Promise<LibraryResult> {
       featured: note.featured,
       featuredHeading: note.featuredHeading,
       provenance: note.provenance,
-      toc: note.toc,
       sources: note.sources,
       openQuestions: note.openQuestions,
       outgoing: [],

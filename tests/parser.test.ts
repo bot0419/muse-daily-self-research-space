@@ -118,6 +118,26 @@ test("an ordinary note is not altered", async () => {
   expect(note.charCount).toBe(note.body.length);
 });
 
+test("only visible headings get unique anchors and truncation keeps complete characters", async () => {
+  const title = "題".repeat(999);
+  const note = await parseNote(
+    `# ${title}𠮷尾\n\n## A\n## A-2\n## A\n## Footnote label\n\n\`\`\`\`\n\`\`\`\n## 隱藏\n\`\`\`\`\n\n${"長".repeat(100001)}\n## 截斷`,
+  );
+  expect(note.title).toBe(title);
+  expect(note.toc.map((t) => t.anchor)).toEqual(["a", "a-2", "a-3", "footnote-label-2"]);
+});
+
+test("encoded library links resolve both directions without importing external links", async () => {
+  const { notes } = await parseFiles({
+    "_index.md": INDEX,
+    "a.md": "# A\n\n[甲](sandbox://workspace/agent-notes/%E7%AD%86.md)\n[乙](https://example.org/b.md)",
+    "b.md": "# B",
+    "筆.md": "# 甲",
+  });
+  expect(notes[0]!.outgoing).toEqual(["筆.md"]);
+  expect(notes[2]!.incoming).toEqual(["a.md"]);
+});
+
 test("source URLs keep balanced parentheses and labels keep brackets", async () => {
   const wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)";
   const bare = "https://en.wikipedia.org/wiki/Venus_(planet)";
